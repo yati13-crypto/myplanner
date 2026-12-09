@@ -23,6 +23,7 @@ const DEMO_RECURRENCES_KEY = "plan-demo-recurrences-v1";
 const DEMO_FOCUS_SESSIONS_KEY = "plan-demo-focus-sessions-v1";
 const DEMO_NOTIFICATIONS_KEY = "plan-demo-notifications-v1";
 const DEMO_PREFERENCES_KEY = "plan-demo-preferences-v1";
+const themeValues = ["dark", "light", "dark-pink", "light-pink", "system"];
 
 const state = {
   user: null,
@@ -301,7 +302,7 @@ function loadDemoWorkspace() {
     state.preferences = normalizePreferences(JSON.parse(storedPreferences));
   } else {
     const legacyTheme = localStorage.getItem("plan-theme");
-    state.preferences = normalizePreferences({ theme: legacyTheme === "light" ? "light" : legacyTheme === "dark" ? "dark" : "system" });
+    state.preferences = normalizePreferences({ theme: themeValues.includes(legacyTheme) ? legacyTheme : "system" });
     localStorage.setItem(DEMO_PREFERENCES_KEY, JSON.stringify(state.preferences));
   }
 }
@@ -380,18 +381,29 @@ function navButton(view, label, iconName) {
   return `<button class="side-link${active}" type="button" data-action="navigate" data-view="${view}">${icon(iconName, "nav-icon")}<span>${label}</span></button>`;
 }
 
+function isDarkTheme(theme) {
+  return theme === "dark" || theme === "dark-pink";
+}
+
+function oppositeTheme(theme) {
+  if (theme === "dark") return "light";
+  if (theme === "light") return "dark";
+  if (theme === "dark-pink") return "light-pink";
+  return "dark-pink";
+}
+
 function themeButton() {
   const theme = document.body.dataset.theme || "dark";
-  const nextTheme = theme === "dark" ? "light" : "dark";
-  const label = theme === "dark" ? "Светлая тема" : "Тёмная тема";
-  return `<button class="theme-button" type="button" data-action="toggle-theme" aria-label="${label}">${icon(theme === "dark" ? "sun" : "moon", "nav-icon")}<span class="theme-label">${label}</span></button>`;
+  const nextTheme = oppositeTheme(theme);
+  const label = isDarkTheme(nextTheme) ? "Тёмная тема" : "Светлая тема";
+  return `<button class="theme-button" type="button" data-action="toggle-theme" aria-label="${label}">${icon(isDarkTheme(nextTheme) ? "moon" : "sun", "nav-icon")}<span class="theme-label">${label}</span></button>`;
 }
 
 function renderShell(content) {
   const unreadCount = state.notifications.filter((item) => !item.read_at).length;
   const accountAction = supabase && state.user
     ? `<button class="icon-button" type="button" data-action="logout" aria-label="Выйти" title="Выйти">${icon("logout")}</button>`
-    : `<button class="icon-button" type="button" data-action="toggle-theme" aria-label="Сменить тему" title="Сменить тему">${icon(document.body.dataset.theme === "dark" ? "sun" : "moon")}</button>`;
+    : `<button class="icon-button" type="button" data-action="toggle-theme" aria-label="Сменить тему" title="Сменить тему">${icon(isDarkTheme(document.body.dataset.theme) ? "sun" : "moon")}</button>`;
 
   const demoBanner = !isConfigured
     ? '<div class="demo-banner">Предпросмотр: задачи сохраняются только в этом браузере. Для синхронизации добавьте настройки Supabase.</div>'
@@ -960,7 +972,13 @@ function renderFocusScreen(helpers) {
 }
 
 function renderSettingsView() {
-  const themeOptions = [["system", "Как в системе"], ["dark", "Тёмная"], ["light", "Светлая"]]
+  const themeOptions = [
+    ["system", "Как в системе"],
+    ["dark", "Тёмная"],
+    ["light", "Светлая"],
+    ["dark-pink", "Розовая тёмная"],
+    ["light-pink", "Розовая светлая"],
+  ]
     .map(([value, label]) => `<option value="${value}" ${state.preferences.theme === value ? "selected" : ""}>${label}</option>`).join("");
   const timeZones = [
     ["Asia/Tokyo", "Токио"],
@@ -1124,13 +1142,19 @@ function celebrateToday() {
 }
 
 function setTheme(theme) {
-  const selectedTheme = ["dark", "light", "system"].includes(theme) ? theme : "system";
+  const selectedTheme = themeValues.includes(theme) ? theme : "system";
   state.preferences = normalizePreferences({ ...state.preferences, theme: selectedTheme });
   const resolvedTheme = selectedTheme === "system"
     ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
     : selectedTheme;
   document.body.dataset.theme = resolvedTheme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolvedTheme === "dark" ? "#0b0d12" : "#f4f5f9");
+  const themeColors = {
+    dark: "#0b0d12",
+    light: "#f4f5f9",
+    "dark-pink": "#160e16",
+    "light-pink": "#fff4f8",
+  };
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColors[resolvedTheme]);
   try {
     localStorage.setItem("plan-theme", resolvedTheme);
     localStorage.setItem(DEMO_PREFERENCES_KEY, JSON.stringify(state.preferences));
@@ -2300,7 +2324,7 @@ async function handleClick(event) {
       render();
     }
   } else if (action === "toggle-theme") {
-    setTheme(document.body.dataset.theme === "dark" ? "light" : "dark");
+    setTheme(oppositeTheme(document.body.dataset.theme));
     try {
       await persistPreferences();
     } catch (error) {

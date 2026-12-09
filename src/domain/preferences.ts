@@ -1,4 +1,4 @@
-export type ThemePreference = "dark" | "light" | "system";
+export type ThemePreference = "dark" | "light" | "dark-pink" | "light-pink" | "system";
 
 export interface UserPreferences {
   theme: ThemePreference;
@@ -64,7 +64,9 @@ export function normalizePreferences(value: unknown): UserPreferences {
   const notifications = isRecord(value.notifications) ? value.notifications : {};
 
   return {
-    theme: value.theme === "light" || value.theme === "dark" || value.theme === "system" ? value.theme : defaultPreferences.theme,
+    theme: value.theme === "light" || value.theme === "dark" || value.theme === "dark-pink" || value.theme === "light-pink" || value.theme === "system"
+      ? value.theme
+      : defaultPreferences.theme,
     timeZone: validTimeZone(value.timeZone) ? value.timeZone : defaultPreferences.timeZone,
     weekStartsOn: boundedInteger(value.weekStartsOn, defaultPreferences.weekStartsOn, 0, 6),
     urgencyThresholdDays: boundedInteger(value.urgencyThresholdDays, defaultPreferences.urgencyThresholdDays, 0, 30),

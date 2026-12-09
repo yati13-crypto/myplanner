@@ -79,6 +79,8 @@ describe("productivity domain", () => {
     assert.equal(settings.pomodoroMinutes, 45);
     assert.equal(settings.notifications.overdue, false);
     assert.equal(settings.notifications.task_time, true);
+    assert.equal(normalizePreferences({ theme: "dark-pink" }).theme, "dark-pink");
+    assert.equal(normalizePreferences({ theme: "light-pink" }).theme, "light-pink");
     assert.equal(normalizePreferences({ timeZone: "Invalid/Zone" }).timeZone, normalizePreferences({}).timeZone);
   });
 
