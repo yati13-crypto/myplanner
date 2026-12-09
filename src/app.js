@@ -5,6 +5,7 @@ import { getNextOccurrenceDate } from "./domain/recurrence";
 import { defaultPreferences, normalizePreferences } from "./domain/preferences";
 import { normalizeCategory, normalizeDailyPlanItem, normalizeFocusSession, normalizeNotification, normalizeRecurrence, normalizeSubtask, normalizeTag, normalizeTaskTag } from "./domain/workspace";
 import { renderAnalyticsView, renderDashboard, renderEisenhowerMatrix, renderFocusMode, renderMyDay } from "./features/productivityViews";
+import { enhanceChoiceFields } from "./choiceFields";
 
 const config = {
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL || "",
@@ -1049,6 +1050,7 @@ function render() {
                     : state.view === "all" ? renderAllTasksView()
                       : state.view === "archive" ? renderArchiveView() : renderTasksView();
     app.innerHTML = renderShell(content);
+    enhanceChoiceFields(app, state.preferences.weekStartsOn);
     return;
   }
   app.innerHTML = renderAuth();
@@ -1060,6 +1062,7 @@ function updateLiveClock() {
   clock.textContent = new Intl.DateTimeFormat("ru-RU", {
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     timeZone: state.preferences.timeZone,
   }).format(new Date());
 }
@@ -2403,7 +2406,10 @@ app.addEventListener("change", async (event) => {
     const fields = document.querySelector("#task-deadline-fields");
     const dateInput = document.querySelector("#task-deadline-date");
     fields?.classList.toggle("hidden", !target.checked);
-    if (dateInput instanceof HTMLInputElement) dateInput.required = target.checked;
+    if (dateInput instanceof HTMLInputElement) {
+      dateInput.dataset.required = String(target.checked);
+      dateInput.closest(".choice-field")?.querySelector(".choice-popover")?.classList.toggle("is-required", target.checked);
+    }
     return;
   }
   if (target instanceof HTMLInputElement && target.name === "plan_date" && state.planModalOpen) {
@@ -2533,6 +2539,10 @@ app.addEventListener("submit", async (event) => {
   if (event.target.id === "plan-day-form") {
     const formData = new FormData(event.target);
     const date = String(formData.get("plan_date") || "");
+    if (!date) {
+      document.querySelector(".date-choice .choice-trigger")?.focus();
+      return;
+    }
     const selectedIds = new Set(formData.getAll("task_ids").map(String));
     const existing = state.dailyPlan.filter((item) => item.plan_date === date);
     try {
@@ -2740,7 +2750,7 @@ function start() {
     }
   });
   state.notificationTimerHandle = window.setInterval(runNotificationScan, 60000);
-  state.clockTimerHandle = window.setInterval(updateLiveClock, 15000);
+  state.clockTimerHandle = window.setInterval(updateLiveClock, 1000);
 
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("./service-worker.js").catch((error) => {

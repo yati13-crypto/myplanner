@@ -61,7 +61,7 @@ export function renderDashboard(
     task.completed_at.slice(0, 10) <= weekEnd).length;
   const greeting = now.getHours() < 12 ? "Доброе утро" : now.getHours() < 18 ? "Добрый день" : "Добрый вечер";
   const dateText = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long" }).format(now);
-  const clockText = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone }).format(now);
+  const clockText = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone }).format(now);
   const plannedMainIds = new Set(dailyPlan
     .filter((item) => item.plan_date === today && item.group_name === "main")
     .map((item) => item.task_id));
@@ -91,8 +91,7 @@ export function renderDashboard(
     : `<div class="empty-state dashboard-empty"><p class="empty-title">Сегодня свободно</p><p class="empty-copy">Можно запланировать первую задачу или отдохнуть.</p></div>`;
 
   return `<section class="dashboard-welcome">
-      <div><p class="eyebrow">${helpers.escapeHtml(dateText)}</p><h2>${greeting}!</h2><p>Вот что важно на сегодня.</p></div>
-      <time class="dashboard-clock" data-live-clock>${clockText}</time>
+      <div><p class="eyebrow">${helpers.escapeHtml(dateText)}</p><h2>${greeting}!</h2><p class="dashboard-subtitle">Вот что важно на сегодня <span class="dashboard-live-time"><span class="live-time-indicator" aria-hidden="true"></span><time class="dashboard-clock" data-live-clock>${clockText}</time></span></p></div>
       <button class="primary-button" type="button" data-action="new-task">${helpers.icon("plus")}Новая задача</button>
     </section>
     <section class="dashboard-stats" aria-label="Сводка продуктивности">

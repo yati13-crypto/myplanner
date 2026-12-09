@@ -310,7 +310,7 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  overflow: hidden;
+  overflow: hidden auto;
   padding: 21px 24px;
   margin: 0 0 26px;
   border: 1px solid rgba(146, 153, 255, 0.18);
@@ -939,20 +939,10 @@ h1 {
   .bulk-toolbar select { flex: 1; max-width: none; }
 }
 
-.dashboard-clock {
-  display: inline-flex;
-  min-width: 108px;
-  align-items: center;
-  justify-content: center;
-  padding: 11px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 15px;
-  background: color-mix(in srgb, var(--panel-raised) 85%, transparent);
-  color: var(--accent);
-  font: 700 25px/1 "Manrope", sans-serif;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -1px;
-}
+.dashboard-subtitle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dashboard-live-time { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.live-time-indicator { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 9px color-mix(in srgb, var(--green) 55%, transparent); }
+.dashboard-clock { color: var(--text); font: 600 12px/1.4 "DM Sans", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .25px; }
 
 .form-field > span, .form-field > label {
   color: var(--muted);
@@ -978,12 +968,141 @@ body[data-theme="light"] .bulk-toolbar select {
 .form-field input:hover, .form-field textarea:hover, .form-field select:hover {
   border-color: color-mix(in srgb, var(--accent) 38%, var(--line-strong));
 }
+.form-field input[type="number"] { appearance: textfield; font-variant-numeric: tabular-nums; }
+.form-field input[type="number"]::-webkit-inner-spin-button,
+.form-field input[type="number"]::-webkit-outer-spin-button { margin: 0; appearance: none; }
 
-.form-field input[type="date"], .form-field input[type="time"] {
-  min-width: 0;
-  padding-right: 9px;
-  font-variant-numeric: tabular-nums;
+.choice-native-control {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
+.choice-field { position: relative; z-index: 1; width: 100%; min-width: 0; }
+.choice-field.is-open { z-index: 40; }
+.choice-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+.choice-trigger:hover, .choice-field.is-open .choice-trigger {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+  background: var(--panel-raised);
+}
+.choice-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choice-trigger-value { overflow: hidden; min-width: 0; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.choice-trigger-indicator { display: grid; flex: 0 0 auto; place-items: center; color: var(--muted); font-size: 18px; line-height: 1; }
+.choice-trigger-indicator svg { display: block; width: 16px; height: 16px; }
+.date-choice .choice-trigger, .time-choice .choice-trigger { min-height: 43px; }
+.choice-popover {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 7px);
+  left: 0;
+  width: min(330px, calc(100vw - 32px));
+  max-height: min(400px, 55vh);
+  overflow: hidden auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .35), 0 0 26px var(--accent-glow);
+  backdrop-filter: blur(20px);
+  animation: choice-pop-in 120ms ease-out;
+}
+.choice-popover[hidden] { display: none; }
+.choice-field.opens-up .choice-popover { top: auto; bottom: calc(100% + 7px); }
+.choice-field.opens-left .choice-popover { right: 0; left: auto; }
+.select-choice .choice-popover { max-height: min(280px, 45vh); }
+@keyframes choice-pop-in { from { opacity: 0; transform: translateY(4px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.choice-option {
+  display: flex;
+  width: 100%;
+  min-height: 39px;
+  align-items: center;
+  padding: 8px 13px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+  transition: background 120ms ease, color 120ms ease;
+}
+.choice-option:hover, .choice-option:focus-visible { background: var(--panel-hover); color: var(--text); outline: none; }
+.choice-option.selected { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.choice-option:disabled { cursor: not-allowed; opacity: .45; }
+.date-picker, .time-picker { padding: 14px; }
+.date-picker-heading { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; gap: 8px; margin-bottom: 12px; }
+.date-picker-heading strong { color: var(--text); font: 700 13px "Manrope", sans-serif; text-align: center; text-transform: capitalize; }
+.choice-nav-button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-raised);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+.choice-nav-button:hover { border-color: var(--line-strong); background: var(--panel-hover); color: var(--text); }
+.date-picker-weekdays, .date-picker-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.date-picker-weekdays { margin-bottom: 5px; }
+.date-picker-weekdays span { padding: 5px 0; color: var(--subtle); font-size: 9px; font-weight: 700; text-align: center; text-transform: uppercase; }
+.date-picker-day {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  height: 34px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.date-picker-day:hover { border-color: var(--line-strong); background: var(--panel-hover); }
+.date-picker-day.outside { color: var(--subtle); }
+.date-picker-day.today { color: var(--accent); font-weight: 800; }
+.date-picker-day.today::after { position: absolute; bottom: 3px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; content: ""; }
+.date-picker-day.selected { border-color: transparent; background: var(--accent); color: #fff; font-weight: 700; }
+.date-picker-day.selected::after { background: currentColor; }
+.date-picker-footer, .time-picker-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--line); }
+.choice-text-button { padding: 5px 3px; border: 0; background: transparent; color: var(--accent); cursor: pointer; font-size: 10px; font-weight: 700; }
+.choice-text-button:hover { color: var(--text); }
+.time-picker-heading { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: 10px; font-weight: 700; text-align: center; }
+.time-picker-columns { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.time-picker-list { display: grid; max-height: 196px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; overflow: auto; overscroll-behavior: contain; padding: 3px; border-radius: 11px; background: var(--page); scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+.time-picker-list.minutes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.time-picker-option { min-height: 30px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; font-variant-numeric: tabular-nums; }
+.time-picker-option:hover { background: var(--panel-hover); color: var(--text); }
+.time-picker-option.selected { background: var(--accent); color: #fff; font-weight: 700; }
+.form-field > .choice-field { margin: 0; }
+.task-status-filter .choice-field { flex: 1; min-width: 0; }
+.bulk-toolbar .choice-field { width: auto; max-width: 170px; }
 
 .form-row.datetime-row { grid-template-columns: minmax(0, 1fr) minmax(0, .72fr); gap: 10px; }
 .datetime-row .form-field { min-width: 0; }
@@ -1102,8 +1221,8 @@ body[data-theme="light"] .bulk-toolbar select {
 .focus-timeline li small { color: var(--muted); font-size: 9px; }
 
 @media (max-width: 640px) {
-  .dashboard-welcome { position: relative; gap: 13px; padding-right: 104px; }
-  .dashboard-clock { position: absolute; top: 0; right: 0; min-width: 88px; padding: 9px 10px; font-size: 20px; }
+  .dashboard-welcome { position: relative; gap: 13px; padding-right: 0; }
+  .dashboard-clock { font-size: 11px; }
   .eisenhower-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .quadrant { padding: 11px; border-radius: 15px; }
   .quadrant > header { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; }
@@ -1131,12 +1250,21 @@ body[data-theme="light"] .bulk-toolbar select {
 }
 
 @media (max-width: 380px) {
-  .dashboard-welcome { padding-right: 90px; }
-  .dashboard-clock { min-width: 78px; font-size: 18px; }
+  .dashboard-welcome { padding-right: 0; }
+  .dashboard-clock { font-size: 10px; }
   .quadrant { padding: 9px; }
   .quadrant h2 { font-size: 10px; }
   .quadrant header p { font-size: 8px; }
   .focus-task-grid { grid-template-columns: 1fr; }
   .quadrant-choice { min-height: 59px; padding: 8px; }
   .quadrant-choice strong { font-size: 10px; }
+}
+
+@media (max-width: 420px) {
+  .choice-popover { width: min(320px, calc(100vw - 28px)); }
+  .date-picker { padding: 12px; }
+  .date-picker-grid { gap: 2px; }
+  .date-picker-day { border-radius: 8px; font-size: 10px; }
+  .time-picker { padding: 12px; }
+  .bulk-toolbar .choice-field { max-width: none; }
 }
