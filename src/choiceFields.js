@@ -39,10 +39,13 @@ function replaceNativeLabel(input, trigger) {
 }
 
 function closeChoice(wrapper) {
-  wrapper.classList.remove("is-open", "opens-up");
+  wrapper.classList.remove("is-open");
   const popover = wrapper.querySelector(".choice-popover");
   const trigger = wrapper.querySelector(".choice-trigger");
-  if (popover) popover.hidden = true;
+  if (popover) {
+    popover.hidden = true;
+    popover.removeAttribute("style");
+  }
   trigger?.setAttribute("aria-expanded", "false");
 }
 
@@ -147,6 +150,41 @@ function updateTimePicker(wrapper) {
   popover.querySelector(".time-picker-option.selected")?.scrollIntoView({ block: "nearest" });
 }
 
+function positionChoicePopover(wrapper, popover, trigger) {
+  const isSelect = wrapper.dataset.choiceType === "select";
+  const preferredHeight = Math.min(isSelect ? 280 : 400, window.innerHeight * 0.55);
+  const mobileNav = wrapper.closest("#app")?.querySelector(".mobile-nav");
+  const navTop = mobileNav && getComputedStyle(mobileNav).display !== "none"
+    ? mobileNav.getBoundingClientRect().top - 12
+    : window.innerHeight - 12;
+  const modal = wrapper.closest(".modal");
+  const modalBottom = modal?.getBoundingClientRect().bottom ?? window.innerHeight;
+  const lowerBoundary = Math.max(48, Math.min(window.innerHeight - 12, modal ? modalBottom - 12 : navTop));
+  const popoverWidth = Math.min(330, window.innerWidth - 24);
+  popover.style.position = "fixed";
+  popover.style.width = `${popoverWidth}px`;
+  popover.style.maxHeight = `${preferredHeight}px`;
+
+  let triggerRect = trigger.getBoundingClientRect();
+  const requiredHeight = Math.min(popover.scrollHeight, preferredHeight);
+  const scrollNeeded = triggerRect.bottom + 7 + requiredHeight - lowerBoundary;
+  if (scrollNeeded > 0) {
+    if (modal) {
+      const remainingScroll = modal.scrollHeight - modal.clientHeight - modal.scrollTop;
+      modal.scrollTop += Math.min(scrollNeeded + 8, Math.max(0, remainingScroll));
+    } else {
+      window.scrollBy(0, scrollNeeded + 8);
+    }
+    triggerRect = trigger.getBoundingClientRect();
+  }
+
+  const left = Math.max(12, Math.min(triggerRect.left, window.innerWidth - popoverWidth - 12));
+  const availableBelow = Math.max(48, lowerBoundary - triggerRect.bottom - 7);
+  popover.style.left = `${left}px`;
+  popover.style.top = `${Math.max(8, triggerRect.bottom + 7)}px`;
+  popover.style.maxHeight = `${Math.min(preferredHeight, availableBelow)}px`;
+}
+
 function openChoice(wrapper) {
   wrapper.closest("#app")?.querySelectorAll(".choice-field.is-open").forEach((open) => {
     if (open !== wrapper) closeChoice(open);
@@ -166,18 +204,7 @@ function openChoice(wrapper) {
   wrapper.classList.add("is-open");
   popover.hidden = false;
   trigger.setAttribute("aria-expanded", "true");
-  const modal = wrapper.closest(".modal");
-  const modalRect = modal?.getBoundingClientRect();
-  const mobileNavTop = wrapper.closest("#app")?.querySelector(".mobile-nav")?.getBoundingClientRect().top ?? window.innerHeight;
-  const triggerRect = trigger.getBoundingClientRect();
-  const lowerBoundary = Math.min(window.innerHeight - 12, modalRect?.bottom ?? window.innerHeight, mobileNavTop);
-  const upperBoundary = Math.max(12, modalRect?.top ?? 0);
-  const availableBelow = lowerBoundary - triggerRect.bottom;
-  const availableAbove = triggerRect.top - upperBoundary;
-  const popoverHeight = popover.getBoundingClientRect().height;
-  wrapper.classList.toggle("opens-up", availableBelow < popoverHeight && availableAbove > availableBelow);
-  const popoverWidth = Math.min(330, window.innerWidth - 32);
-  wrapper.classList.toggle("opens-left", triggerRect.left + popoverWidth > window.innerWidth - 14);
+  positionChoicePopover(wrapper, popover, trigger);
   if (wrapper.dataset.choiceType === "time") {
     popover.querySelector(".time-picker-option.selected")?.scrollIntoView({ block: "nearest" });
   }

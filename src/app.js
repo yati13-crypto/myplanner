@@ -568,7 +568,7 @@ function renderAllTasksView() {
   ].join("");
   const body = tasks.length
     ? `<div class="task-list bulk-task-list">${tasks.map((task) => `<div class="bulk-task-row"><label class="bulk-task-select" aria-label="Выбрать ${escapeHtml(task.title)}"><input type="checkbox" data-select-task="${escapeHtml(task.id)}" ${state.selectedTaskIds.includes(task.id) ? "checked" : ""} /></label>${renderTaskCard(task)}</div>`).join("")}</div>`
-    : `<div class="empty-state">
+    : `<div class="empty-state task-search-empty">
         <div class="empty-icon">${icon(state.taskListFilter === "favorites" ? "star" : "search")}</div>
         <p class="empty-title">${state.taskListFilter === "favorites" ? "Пока нет избранных задач" : "Задачи не найдены"}</p>
         <p class="empty-copy">${state.taskListFilter === "favorites" ? "Отметьте важные задачи звёздочкой в карточке задачи." : "Измените фильтр или добавьте новую задачу."}</p>
