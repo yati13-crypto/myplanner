@@ -46,8 +46,9 @@ export function renderDashboard(
   today: string,
   helpers: ViewHelpers,
   now = new Date(),
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
 ): string {
-  const active = tasks.filter((task) => !task.archived_at && !["completed", "cancelled", "inbox"].includes(task.status));
+  const active = tasks.filter((task) => !task.archived_at && task.status !== "completed");
   const todays = active.filter((task) => task.task_date === today || task.deadline_date === today);
   const overdue = active.filter((task) => task.deadline_date !== null && task.deadline_date < today);
   const completedToday = tasks.filter((task) => task.status === "completed" && task.completed_at?.slice(0, 10) === today).length;
@@ -60,17 +61,18 @@ export function renderDashboard(
     task.completed_at.slice(0, 10) <= weekEnd).length;
   const greeting = now.getHours() < 12 ? "Доброе утро" : now.getHours() < 18 ? "Добрый день" : "Добрый вечер";
   const dateText = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long" }).format(now);
+  const clockText = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone }).format(now);
   const plannedMainIds = new Set(dailyPlan
     .filter((item) => item.plan_date === today && item.group_name === "main")
     .map((item) => item.task_id));
   const mainTasks = [...tasks]
-    .filter((task) => !task.archived_at && task.status !== "completed" && task.status !== "cancelled" && task.status !== "inbox")
+    .filter((task) => !task.archived_at && task.status !== "completed")
     .sort(compareTaskImportance)
     .filter((task) => plannedMainIds.has(task.id) || task.is_important || task.is_urgent)
     .slice(0, 3);
   const shownMain = mainTasks.length ? mainTasks : [...todays].sort(compareTaskImportance).slice(0, 3);
   const upcoming = tasks
-    .filter((task) => !task.archived_at && !["completed", "cancelled", "inbox"].includes(task.status))
+    .filter((task) => !task.archived_at && task.status !== "completed")
     .filter((task) => task.task_date && task.task_date > today && task.task_date <= addDays(today, 7))
     .sort((a, b) => (a.task_date || "").localeCompare(b.task_date || ""));
   const upcomingGroups = new Map<string, Task[]>();
@@ -90,6 +92,7 @@ export function renderDashboard(
 
   return `<section class="dashboard-welcome">
       <div><p class="eyebrow">${helpers.escapeHtml(dateText)}</p><h2>${greeting}!</h2><p>Вот что важно на сегодня.</p></div>
+      <time class="dashboard-clock" data-live-clock>${clockText}</time>
       <button class="primary-button" type="button" data-action="new-task">${helpers.icon("plus")}Новая задача</button>
     </section>
     <section class="dashboard-stats" aria-label="Сводка продуктивности">
@@ -121,8 +124,6 @@ export function renderEisenhowerMatrix(
 ): string {
   const active = tasks.filter((task) =>
     !task.archived_at &&
-    task.status !== "cancelled" &&
-    task.status !== "inbox" &&
     (showCompleted || task.status !== "completed"));
   const importantCount = active.filter((task) => task.is_important).length;
   const urgentCount = active.filter((task) => task.is_urgent).length;
@@ -133,12 +134,9 @@ export function renderEisenhowerMatrix(
       const deadline = task.deadline_date
         ? `<span class="matrix-deadline">${helpers.escapeHtml(dateLabel(task.deadline_date, { day: "numeric", month: "short" }))}</span>`
         : "";
-      const quadrantOptions = (Object.keys(eisenhowerQuadrants) as EisenhowerQuadrant[]).map((option) =>
-        `<option value="${option}" ${option === key ? "selected" : ""}>${eisenhowerQuadrants[option].title}</option>`).join("");
       return `<article class="matrix-task" draggable="true" data-drag-task="${helpers.escapeHtml(task.id)}">
         <button class="task-check${task.completed ? " done" : ""}" type="button" data-action="toggle-task" data-id="${helpers.escapeHtml(task.id)}" aria-label="${task.completed ? "Вернуть задачу в план" : "Отметить выполненной"}" aria-pressed="${task.completed}">${task.completed ? helpers.icon("check") : ""}</button>
-        <div class="matrix-task-main"><p>${helpers.escapeHtml(task.title)}</p><div><span class="priority-dot ${helpers.escapeHtml(task.priority)}" title="${task.priority}"></span>${deadline}</div></div>
-        <select class="matrix-move" data-action="matrix-quadrant" data-task-id="${helpers.escapeHtml(task.id)}" aria-label="Квадрант задачи «${helpers.escapeHtml(task.title)}»">${quadrantOptions}</select>
+        <button class="matrix-task-main" type="button" data-action="edit-task" data-id="${helpers.escapeHtml(task.id)}" aria-label="Изменить задачу «${helpers.escapeHtml(task.title)}»"><p>${helpers.escapeHtml(task.title)}</p><div>${deadline}</div></button>
       </article>`;
     }).join("");
     return `<section class="quadrant quadrant-${key}" data-drop-quadrant="${key}">
@@ -149,7 +147,7 @@ export function renderEisenhowerMatrix(
   }).join("");
 
   return `<section class="matrix-intro">
-      <div><p class="eyebrow">Приоритет без перегруза</p><h2>Сначала важное, затем срочное</h2><p>Перетаскивайте карточки или меняйте квадрант в меню задачи.</p></div>
+      <div><p class="eyebrow">Без лишних списков</p><h2>Сначала важное, затем срочное</h2><p>Перетащите задачу в нужное поле или выберите поле при редактировании.</p></div>
       <div class="matrix-stats"><span>${active.length} активных</span><span>${importantCount} важных</span><span>${urgentCount} срочных</span></div>
       <label class="matrix-completed"><input type="checkbox" data-action="matrix-completed" ${showCompleted ? "checked" : ""} /> Показывать выполненные</label>
     </section>
@@ -169,7 +167,7 @@ export function renderMyDay(
     .map((item) => ({ item, task: taskMap.get(item.task_id) }))
     .filter((entry): entry is { item: DailyPlanItem; task: Task } =>
       entry.task !== undefined && !entry.task.archived_at);
-  const activeEntries = entries.filter(({ task }) => task.status !== "completed" && task.status !== "cancelled");
+  const activeEntries = entries.filter(({ task }) => task.status !== "completed");
   const completedCount = entries.filter(({ task }) => task.status === "completed").length;
   const groups = [
     { key: "main", title: "Главное", entries: activeEntries.filter(({ item }) => item.group_name === "main") },
@@ -258,15 +256,34 @@ export function renderFocusMode(
   todaySessions: number,
   suggestLongBreak: boolean,
   helpers: ViewHelpers,
+  plan?: { estimatedMinutes: number; focusMinutes: number; shortBreakMinutes: number; longBreakMinutes: number; longBreakEvery: number },
 ): string {
   const hours = Math.floor(remainingSeconds / 3600);
   const minutes = Math.floor((remainingSeconds % 3600) / 60);
   const seconds = remainingSeconds % 60;
   const timer = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   const running = session?.status === "running";
+  const timeline = plan && plan.estimatedMinutes > 30
+    ? (() => {
+      const steps: string[] = [];
+      let workRemaining = plan.estimatedMinutes;
+      let focusCount = 0;
+      while (workRemaining > 0) {
+        const workMinutes = Math.min(plan.focusMinutes, workRemaining);
+        steps.push(`<li class="focus-timeline-work"><span class="focus-timeline-dot"></span><div><strong>Фокус · ${workMinutes} мин</strong><small>${focusCount ? "Продолжаем работу" : "Начало задачи"}</small></div></li>`);
+        workRemaining -= workMinutes;
+        focusCount += 1;
+        if (workRemaining > 0) {
+          const isLongBreak = focusCount % plan.longBreakEvery === 0;
+          const breakMinutes = isLongBreak ? plan.longBreakMinutes : plan.shortBreakMinutes;
+          steps.push(`<li class="focus-timeline-break"><span class="focus-timeline-dot"></span><div><strong>${isLongBreak ? "Длинный" : "Короткий"} перерыв · ${breakMinutes} мин</strong><small>Отдохните и возвращайтесь</small></div></li>`);
+        }
+      }
+      return `<section class="focus-timeline"><div class="focus-timeline-heading"><span class="eyebrow">План работы</span><strong>${plan.estimatedMinutes} мин</strong></div><ol>${steps.join("")}</ol></section>`;
+    })()
+    : "";
 
   return `<section class="focus-screen">
-      <button class="quiet-button focus-exit" type="button" data-action="exit-focus">${helpers.icon("close")}Выйти из Focus Mode</button>
       <p class="eyebrow">${session?.session_type === "short_break" ? "Короткий перерыв" : session?.session_type === "long_break" ? "Длинный перерыв" : "Сессия концентрации"}</p>
       <h2>${helpers.escapeHtml(task?.title || session?.task_title || "Выберите задачу")}</h2>
       <p class="focus-description">${helpers.escapeHtml(task?.description || "Уберите отвлекающие факторы и сосредоточьтесь на одном шаге.")}</p>
@@ -279,6 +296,7 @@ export function renderFocusMode(
         ${!session ? `<button class="quiet-button" type="button" data-action="start-short-break">Короткий перерыв</button><button class="${suggestLongBreak ? "primary-button" : "quiet-button"}" type="button" data-action="start-long-break">${suggestLongBreak ? "Пора на длинный перерыв" : "Длинный перерыв"}</button>` : ""}
         ${task && !session ? `<button class="quiet-button" type="button" data-action="focus-complete-task">Завершить задачу</button>` : ""}
       </div>
+      ${timeline}
       <div class="focus-stats"><span>Сегодня в фокусе: ${formatDuration(todayFocusSeconds)}</span><span>${todaySessions} ${plural(todaySessions, "сессия", "сессии", "сессий")}</span></div>
     </section>`;
 }

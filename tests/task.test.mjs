@@ -9,6 +9,8 @@ describe("normalizeTask", () => {
       title: "Старое дело",
       task_date: "2026-12-09",
       task_time: "09:30:00",
+      deadline_date: "2026-12-10",
+      deadline_time: "14:45:00",
       priority: "high",
       notes: "Сохранённая заметка",
       completed: true,
@@ -17,6 +19,7 @@ describe("normalizeTask", () => {
     assert.equal(task.status, "completed");
     assert.equal(task.completed, true);
     assert.equal(task.task_time, "09:30");
+    assert.equal(task.deadline_time, "14:45");
     assert.equal(task.notes, "Сохранённая заметка");
     assert.equal(task.completed_at, null);
     assert.equal(task.archived_at, null);
@@ -24,7 +27,7 @@ describe("normalizeTask", () => {
     assert.equal(task.estimated_minutes, null);
   });
 
-  it("treats a new undated legacy task as Inbox", () => {
+  it("keeps an undated task in the todo status", () => {
     const task = normalizeTask({
       id: "local-1",
       title: "Записать идею",
@@ -32,10 +35,25 @@ describe("normalizeTask", () => {
       completed: false,
     });
 
-    assert.equal(task.status, "inbox");
+    assert.equal(task.status, "todo");
     assert.equal(task.task_date, null);
     assert.equal(task.priority, "normal");
     assert.equal(task.is_important, false);
+  });
+
+  it("maps removed legacy statuses into the supported workflow", () => {
+    for (const legacyStatus of ["inbox", "postponed", "cancelled"]) {
+      assert.equal(normalizeTask({
+        id: `legacy-${legacyStatus}`,
+        title: "Старый статус",
+        status: legacyStatus,
+      }).status, "todo");
+    }
+    assert.throws(() => normalizeTask({
+      id: "task-unknown",
+      title: "Недопустимый статус",
+      status: "unknown",
+    }), /Invalid task status/);
   });
 
   it("rejects invalid dates and statuses instead of silently accepting them", () => {

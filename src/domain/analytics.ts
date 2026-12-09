@@ -23,14 +23,14 @@ export function calculateAnalytics(
   today: string,
 ) {
   const activeTasks = tasks.filter((task) =>
-    !task.archived_at && task.status !== "cancelled" && task.status !== "inbox");
+    !task.archived_at);
   const completed = tasks.filter((task) =>
     task.status === "completed" &&
     task.completed_at !== null &&
     task.completed_at.slice(0, 10) >= startDate &&
     task.completed_at.slice(0, 10) <= endDate);
   const overdue = activeTasks.filter((task) =>
-    task.status !== "completed" && task.deadline_date !== null && task.deadline_date < today);
+    !task.archived_at && task.status !== "completed" && task.deadline_date !== null && task.deadline_date < today);
   const focusSessions = sessions.filter((session) =>
     session.status === "completed" &&
     session.started_at.slice(0, 10) >= startDate &&

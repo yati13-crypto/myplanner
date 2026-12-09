@@ -4,7 +4,6 @@ export interface PrioritizableTask {
   is_important: boolean;
   is_urgent: boolean;
   deadline_date: string | null;
-  priority: "low" | "normal" | "high" | "critical";
 }
 
 export const eisenhowerQuadrants: Record<EisenhowerQuadrant, {
@@ -55,8 +54,5 @@ export function compareTaskImportance(a: PrioritizableTask, b: PrioritizableTask
     delegate: 2,
     eliminate: 3,
   };
-  const quadrantDiff = quadrantOrder[getEisenhowerQuadrant(a)] - quadrantOrder[getEisenhowerQuadrant(b)];
-  if (quadrantDiff) return quadrantDiff;
-  const priorityOrder = { critical: 0, high: 1, normal: 2, low: 3 };
-  return priorityOrder[a.priority] - priorityOrder[b.priority];
+  return quadrantOrder[getEisenhowerQuadrant(a)] - quadrantOrder[getEisenhowerQuadrant(b)];
 }

@@ -2,6 +2,7 @@ export type ThemePreference = "dark" | "light" | "system";
 
 export interface UserPreferences {
   theme: ThemePreference;
+  timeZone: string;
   weekStartsOn: number;
   urgencyThresholdDays: number;
   pomodoroMinutes: number;
@@ -20,6 +21,7 @@ export interface UserPreferences {
 
 export const defaultPreferences: UserPreferences = {
   theme: "system",
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   weekStartsOn: 1,
   urgencyThresholdDays: 2,
   pomodoroMinutes: 25,
@@ -46,12 +48,24 @@ function boundedInteger(value: unknown, fallback: number, minimum: number, maxim
     : fallback;
 }
 
+function validTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 100) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+}
+
 export function normalizePreferences(value: unknown): UserPreferences {
   if (!isRecord(value)) return { ...defaultPreferences, notifications: { ...defaultPreferences.notifications } };
   const notifications = isRecord(value.notifications) ? value.notifications : {};
 
   return {
     theme: value.theme === "light" || value.theme === "dark" || value.theme === "system" ? value.theme : defaultPreferences.theme,
+    timeZone: validTimeZone(value.timeZone) ? value.timeZone : defaultPreferences.timeZone,
     weekStartsOn: boundedInteger(value.weekStartsOn, defaultPreferences.weekStartsOn, 0, 6),
     urgencyThresholdDays: boundedInteger(value.urgencyThresholdDays, defaultPreferences.urgencyThresholdDays, 0, 30),
     pomodoroMinutes: boundedInteger(value.pomodoroMinutes, defaultPreferences.pomodoroMinutes, 1, 120),

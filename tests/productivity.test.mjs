@@ -79,6 +79,7 @@ describe("productivity domain", () => {
     assert.equal(settings.pomodoroMinutes, 45);
     assert.equal(settings.notifications.overdue, false);
     assert.equal(settings.notifications.task_time, true);
+    assert.equal(normalizePreferences({ timeZone: "Invalid/Zone" }).timeZone, normalizePreferences({}).timeZone);
   });
 
   it("validates recurring schedules, daily plan groups, and focus records", () => {

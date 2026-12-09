@@ -12,7 +12,7 @@ GitHub Pages бесплатно размещает статический сай
 
 1. Создайте проект Supabase.
 2. Откройте настройки Authentication и включите вход по email и паролю. Выключите **Confirm email**, чтобы после регистрации не требовалось подтверждение письмом.
-3. В SQL Editor выполните `supabase-schema.sql`, затем по порядку `supabase/migrations/20261209_task_core.sql`, `supabase/migrations/20261209163000_task_archive.sql` и `supabase/migrations/20261209170000_productivity_workspace.sql`. Первая схема настраивает таблицу, RLS и Realtime; миграции безопасно добавляют модель задач, архив и таблицы продуктивности без удаления существующих данных. Не пропускайте их перед обновлением сайта.
+3. В SQL Editor выполните `supabase-schema.sql`, затем по порядку `supabase/migrations/20261209_task_core.sql`, `supabase/migrations/20261209163000_task_archive.sql`, `supabase/migrations/20261209170000_productivity_workspace.sql` и `supabase/migrations/20261209180000_task_interface.sql`. Первая схема настраивает таблицу, RLS и Realtime; миграции безопасно добавляют модель задач, архив, таблицы продуктивности и новое поле времени дедлайна без удаления существующих данных.
 4. Скопируйте **Project URL** и публичный **Publishable key** (или старый `anon` key) из настроек API. Не используйте `service_role` или `secret` key.
 
 ## Опубликовать на GitHub Pages

@@ -1,12 +1,9 @@
 import { isValidDateOnly } from "./date.ts";
 
 export const taskStatuses = [
-  "inbox",
   "todo",
   "in_progress",
-  "postponed",
   "completed",
-  "cancelled",
 ] as const;
 
 export type TaskStatus = (typeof taskStatuses)[number];
@@ -21,6 +18,7 @@ export interface Task {
   task_time: string | null;
   start_date: string | null;
   deadline_date: string | null;
+  deadline_time: string | null;
   occurrence_date: string | null;
   category_id: string | null;
   recurrence_id: string | null;
@@ -41,8 +39,16 @@ export interface Task {
 const prioritySet = new Set<string>(["low", "normal", "high", "critical"]);
 const statusSet = new Set<string>(taskStatuses);
 
-function isTaskStatus(value: unknown): value is TaskStatus {
-  return typeof value === "string" && statusSet.has(value);
+function normalizeStatus(value: unknown): TaskStatus {
+  if (value === undefined) return "todo";
+  if (typeof value !== "string") throw new Error("Invalid task status.");
+  if (isTaskStatus(value)) return value;
+  if (value === "inbox" || value === "postponed" || value === "cancelled") return "todo";
+  throw new Error("Invalid task status.");
+}
+
+function isTaskStatus(value: string): value is TaskStatus {
+  return statusSet.has(value);
 }
 
 function isTaskPriority(value: unknown): value is TaskPriority {
@@ -113,13 +119,10 @@ export function normalizeTask(value: unknown): Task {
   if (!id || !title || title.length > 240) throw new Error("Invalid task identity or title.");
 
   const taskDate = optionalDate(value.task_date, "date");
-  const rawStatus = value.status;
-  if (rawStatus !== undefined && !isTaskStatus(rawStatus)) throw new Error("Invalid task status.");
+  const rawStatus = normalizeStatus(value.status);
 
   const completed = optionalBoolean(value.completed, "completion");
-  const status: TaskStatus = rawStatus === undefined
-    ? completed ? "completed" : taskDate ? "todo" : "inbox"
-    : rawStatus;
+  const status: TaskStatus = rawStatus === "todo" && completed ? "completed" : rawStatus;
   const priority = value.priority === undefined ? "normal" : value.priority;
   if (!isTaskPriority(priority)) throw new Error("Invalid task priority.");
   const notes = value.notes === undefined ? "" : value.notes;
@@ -136,6 +139,7 @@ export function normalizeTask(value: unknown): Task {
     task_time: optionalTime(value.task_time),
     start_date: optionalDate(value.start_date, "start date"),
     deadline_date: optionalDate(value.deadline_date, "deadline"),
+    deadline_time: optionalTime(value.deadline_time),
     occurrence_date: optionalDate(value.occurrence_date, "occurrence date"),
     category_id: optionalId(value.category_id, "category"),
     recurrence_id: optionalId(value.recurrence_id, "recurrence"),

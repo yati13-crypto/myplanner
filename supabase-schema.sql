@@ -4,6 +4,7 @@ create table if not exists public.tasks (
   title text not null check (char_length(title) between 1 and 240),
   task_date date not null,
   task_time time,
+  deadline_time time,
   priority text not null default 'normal' check (priority in ('low', 'normal', 'high')),
   notes text not null default '',
   completed boolean not null default false,

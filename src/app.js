@@ -48,9 +48,9 @@ const state = {
   focusCheckpointPending: false,
   focusFinalizing: false,
   notificationTimerHandle: null,
+  clockTimerHandle: null,
   taskListFilter: "all",
   taskStatusFilter: "all",
-  taskPriorityFilter: "all",
   taskCategoryFilter: "all",
   taskSort: "date",
   searchQuery: "",
@@ -102,12 +102,9 @@ const iconPaths = {
 };
 
 const taskStatusLabels = {
-  inbox: "Входящие",
   todo: "К выполнению",
   in_progress: "В процессе",
-  postponed: "Отложено",
-  completed: "Выполнено",
-  cancelled: "Отменено",
+  completed: "Завершено",
 };
 
 function icon(name, className = "") {
@@ -117,7 +114,7 @@ function icon(name, className = "") {
 function renderPlanModal() {
   const today = localDateString(new Date());
   const candidates = state.tasks.filter((task) =>
-    !task.archived_at && !["completed", "cancelled", "inbox"].includes(task.status));
+    !task.archived_at && task.status !== "completed");
   const planned = new Set(state.dailyPlan
     .filter((item) => item.plan_date === state.planModalDate)
     .map((item) => item.task_id));
@@ -336,12 +333,12 @@ function getTaskRange() {
 function visibleTasks() {
   const { start, end } = getTaskRange();
   const tasks = state.tasks.filter((task) =>
-    !task.archived_at && task.task_date && task.status !== "inbox" &&
+    !task.archived_at && task.task_date &&
     task.task_date >= start && task.task_date <= end);
   if (state.period !== "today" || sameDay(state.anchor, new Date())) return tasks;
 
   const overdue = state.tasks.filter((task) =>
-    !task.archived_at && task.task_date && task.status !== "inbox" &&
+    !task.archived_at && task.task_date &&
     task.task_date < start && !task.completed);
   return [...overdue, ...tasks].sort(compareTasks);
 }
@@ -362,7 +359,7 @@ function rangeTitle() {
 }
 
 function rangeDescription(tasks) {
-  const active = tasks.filter((task) => task.status !== "cancelled");
+  const active = tasks;
   const remaining = active.filter((task) => !task.completed).length;
   if (!active.length && tasks.length) return "Нет активных задач в этом периоде";
   if (!remaining) return active.length ? "Все задачи этого периода выполнены" : "Добавьте первую задачу";
@@ -455,6 +452,7 @@ function renderShell(content) {
       </main>
       <nav class="mobile-nav" aria-label="Основная навигация">
         ${navButton("dashboard", "Обзор", "dashboard")}
+        ${navButton("matrix", "Матрица", "matrix")}
         ${navButton("all", "Все", "search")}
         ${navButton("calendar", "Даты", "calendar")}
         ${navButton("focus", "Фокус", "clock")}
@@ -469,7 +467,7 @@ function renderShell(content) {
 
 function renderTasksView() {
   const tasks = visibleTasks();
-  const activeTasks = tasks.filter((task) => task.status !== "cancelled");
+  const activeTasks = tasks;
   const completed = activeTasks.filter((task) => task.completed).length;
   const remaining = activeTasks.length - completed;
   const percent = activeTasks.length ? Math.round((completed / activeTasks.length) * 100) : 0;
@@ -541,20 +539,15 @@ function renderAllTasksView() {
     .filter((task) => !task.archived_at)
     .filter((task) => state.taskListFilter !== "favorites" || task.is_favorite)
     .filter((task) => state.taskStatusFilter === "all" || task.status === state.taskStatusFilter)
-    .filter((task) => state.taskPriorityFilter === "all" || task.priority === state.taskPriorityFilter)
     .filter((task) => state.taskCategoryFilter === "all" || task.category_id === state.taskCategoryFilter)
     .filter((task) => {
       const query = state.searchQuery.trim().toLocaleLowerCase("ru");
       if (!query) return true;
       const linkedTagIds = state.taskTags.filter((link) => link.task_id === task.id).map((link) => link.tag_id);
       const tagText = state.tags.filter((tag) => linkedTagIds.includes(tag.id)).map((tag) => tag.name).join(" ");
-      return `${task.title} ${task.description} ${task.notes} ${tagText}`.toLocaleLowerCase("ru").includes(query);
+      return `${task.title} ${task.description} ${tagText}`.toLocaleLowerCase("ru").includes(query);
     })
     .sort((a, b) => {
-      if (state.taskSort === "priority") {
-        const order = { critical: 0, high: 1, normal: 2, low: 3 };
-        return order[a.priority] - order[b.priority] || compareTasks(a, b);
-      }
       if (state.taskSort === "created") return (b.created_at || "").localeCompare(a.created_at || "") || compareTasks(a, b);
       return compareTasks(a, b);
     });
@@ -568,9 +561,6 @@ function renderAllTasksView() {
     ...Object.entries(taskStatusLabels).map(([status, label]) =>
       `<option value="${status}" ${state.taskStatusFilter === status ? "selected" : ""}>${label}</option>`),
   ].join("");
-  const priorityOptions = [
-    ["all", "Любой приоритет"], ["critical", "Критический"], ["high", "Высокий"], ["normal", "Обычный"], ["low", "Низкий"],
-  ].map(([value, label]) => `<option value="${value}" ${state.taskPriorityFilter === value ? "selected" : ""}>${label}</option>`).join("");
   const categoryOptions = [
     `<option value="all" ${state.taskCategoryFilter === "all" ? "selected" : ""}>Любая категория</option>`,
     ...state.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${state.taskCategoryFilter === category.id ? "selected" : ""}>${escapeHtml(category.name)}</option>`),
@@ -589,18 +579,15 @@ function renderAllTasksView() {
         <span>Статус</span>
         <select id="task-status-filter">${statusOptions}</select>
       </label>
-      <label class="task-status-filter"><span>Приоритет</span><select id="task-priority-filter">${priorityOptions}</select></label>
       <label class="task-status-filter"><span>Категория</span><select id="task-category-filter">${categoryOptions}</select></label>
       <label class="task-status-filter"><span>Сортировка</span><select id="task-sort">${[
-        ["date", "По дате"], ["priority", "По приоритету"], ["created", "Сначала новые"],
+        ["date", "По дате"], ["created", "Сначала новые"],
       ].map(([value, label]) => `<option value="${value}" ${state.taskSort === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <button class="quiet-button archive-link" type="button" data-action="navigate" data-view="archive">${icon("archive")}Архив <span>${archivedCount}</span></button>
     </div>
     <label class="task-search"><span class="sr-only">Поиск задач</span><input id="task-search" type="search" value="${escapeHtml(state.searchQuery)}" placeholder="Поиск по названию, описанию и тегам…" />${icon("search")}</label>
     <p class="period-meta task-list-count">${tasks.length} ${plural(tasks.length, "задача", "задачи", "задач")}</p>
-    ${state.selectedTaskIds.length ? `<div class="bulk-toolbar"><span>Выбрано: ${state.selectedTaskIds.length}</span><select id="bulk-status"><option value="">Не менять статус</option>${Object.entries(taskStatusLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select><select id="bulk-priority"><option value="">Не менять приоритет</option>${[
-      ["critical", "Критический"], ["high", "Высокий"], ["normal", "Обычный"], ["low", "Низкий"],
-    ].map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select><button class="quiet-button" type="button" data-action="bulk-apply">Применить</button><button class="quiet-button" type="button" data-action="bulk-archive">В архив</button><button class="text-button" type="button" data-action="bulk-clear">Снять выбор</button></div>` : ""}
+    ${state.selectedTaskIds.length ? `<div class="bulk-toolbar"><span>Выбрано: ${state.selectedTaskIds.length}</span><select id="bulk-status"><option value="">Не менять статус</option>${Object.entries(taskStatusLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select><button class="quiet-button" type="button" data-action="bulk-apply">Применить</button><button class="quiet-button" type="button" data-action="bulk-archive">В архив</button><button class="text-button" type="button" data-action="bulk-clear">Снять выбор</button></div>` : ""}
     <div class="tasks-content">${body}</div>`;
 }
 
@@ -622,9 +609,9 @@ function renderArchiveView() {
 
 function renderInboxView() {
   const tasks = state.tasks
-    .filter((task) => !task.archived_at && (task.status === "inbox" || !task.task_date))
+    .filter((task) => !task.archived_at && !task.task_date && task.status !== "completed")
     .sort(compareTasks);
-  const inboxCount = tasks.filter((task) => task.status === "inbox").length;
+  const inboxCount = tasks.length;
   const body = tasks.length
     ? `<div class="task-list">${tasks.map(renderTaskCard).join("")}</div>`
     : `<div class="empty-state">
@@ -654,19 +641,14 @@ function renderTaskCard(task) {
   const archivedClass = task.archived_at ? " archived" : "";
   const animationClass = state.lastCompletedTaskId === task.id ? " just-completed" : "";
   const checkClass = task.completed ? " done" : "";
-  const priorityLabels = { critical: "Критический приоритет", high: "Высокий приоритет", normal: "Обычный приоритет", low: "Низкий приоритет" };
   const taskTagIds = new Set(state.taskTags.filter((link) => link.task_id === task.id).map((link) => link.tag_id));
   const taskTagNames = state.tags.filter((tag) => taskTagIds.has(tag.id)).map((tag) => `#${tag.name}`);
-  const subtaskCount = state.subtasks.filter((subtask) => subtask.task_id === task.id);
   const nearDeadline = task.deadline_date && task.deadline_date >= localDateString(new Date()) &&
     getUrgencyFromDeadline(task.deadline_date, localDateString(new Date()), state.preferences.urgencyThresholdDays);
-  const subtaskPreview = subtaskCount.length ? `<div class="task-subtasks">${subtaskCount.slice(0, 3).map((subtask) =>
-    `<button class="subtask-toggle${subtask.completed ? " completed" : ""}" type="button" data-action="toggle-subtask" data-id="${escapeHtml(subtask.id)}" aria-pressed="${subtask.completed}"><span class="subtask-check">${subtask.completed ? icon("check") : ""}</span><span>${escapeHtml(subtask.title)}</span></button>`).join("")}${subtaskCount.length > 3 ? `<span class="subtask-more">+${subtaskCount.length - 3}</span>` : ""}</div>` : "";
   const details = [
     task.task_time ? `<span class="task-time">${icon("clock")}${escapeHtml(formatTime(task.task_time))}</span>` : "",
-    `<span class="priority-dot ${escapeHtml(task.priority)}" title="${priorityLabels[task.priority]}"></span>`,
     `<span class="task-status">${taskStatusLabels[task.status]}</span>`,
-    task.deadline_date ? `<span class="task-deadline">Дедлайн ${escapeHtml(formatDate(fromDateString(task.deadline_date), { day: "numeric", month: "short" }))}</span>` : "",
+    task.deadline_date ? `<span class="task-deadline">Дедлайн ${escapeHtml(formatDate(fromDateString(task.deadline_date), { day: "numeric", month: "short" }))}${task.deadline_time ? ` · ${escapeHtml(formatTime(task.deadline_time))}` : ""}</span>` : "",
     task.archived_at ? `<span class="task-status">В архиве ${escapeHtml(formatDate(new Date(task.archived_at), { day: "numeric", month: "short" }))}</span>` : "",
     task.is_important ? '<span class="task-flag">Важная</span>' : "",
     task.is_urgent ? '<span class="task-flag urgent">Срочная</span>' : "",
@@ -676,15 +658,12 @@ function renderTaskCard(task) {
     task.estimated_minutes ? `<span>${task.estimated_minutes} мин</span>` : "",
     task.recurrence_id ? `<span>Повторяется</span>` : "",
     ...taskTagNames.map((name) => `<span>${escapeHtml(name)}</span>`),
-    subtaskCount.length ? `<span>${subtaskCount.filter((item) => item.completed).length}/${subtaskCount.length} подзадач</span>` : "",
-    task.notes ? `<span title="${escapeHtml(task.notes)}">Есть заметка</span>` : "",
   ].filter(Boolean).join("");
   return `<article class="task-card${completedClass}${archivedClass}${animationClass}">
     <button class="task-check${checkClass}" type="button" data-action="toggle-task" data-id="${escapeHtml(task.id)}" aria-label="${task.completed ? "Вернуть задачу в план" : "Отметить выполненной"}" aria-pressed="${Boolean(task.completed)}">${task.completed ? icon("check") : ""}</button>
     <div class="task-content">
       <p class="task-title" title="${escapeHtml(task.title)}">${escapeHtml(task.title)}</p>
       <div class="task-details">${details}</div>
-      ${subtaskPreview}
     </div>
     <div class="task-actions">
       <button class="task-action" type="button" data-action="edit-task" data-id="${escapeHtml(task.id)}" aria-label="Изменить задачу">${icon("edit")}</button>
@@ -713,12 +692,12 @@ function renderCalendar() {
   const days = Array.from({ length: 42 }, (_, index) => {
     const date = shiftDate(gridStart, index);
     const dateKey = localDateString(date);
-    const dateTasks = state.tasks.filter((task) => !task.archived_at && task.task_date === dateKey && task.status !== "inbox");
+    const dateTasks = state.tasks.filter((task) => !task.archived_at && task.task_date === dateKey);
     const outside = date.getMonth() !== month ? " outside" : "";
     const isToday = sameDay(date, new Date()) ? " today" : "";
     const isSelected = dateKey === state.selectedDate ? " selected" : "";
     const dots = dateTasks.slice(0, 3).map((task) => {
-      const dotClass = task.completed ? "done" : ["high", "critical"].includes(task.priority) ? "high" : "";
+      const dotClass = task.completed ? "done" : task.is_urgent ? "high" : "";
       return `<span class="calendar-dot ${dotClass}"></span>`;
     }).join("");
     const more = dateTasks.length > 3 ? `<span class="calendar-more">+${dateTasks.length - 3}</span>` : "";
@@ -729,7 +708,7 @@ function renderCalendar() {
   }).join("");
 
   const agendaTasks = state.tasks
-    .filter((task) => !task.archived_at && task.task_date === state.selectedDate && task.status !== "inbox")
+    .filter((task) => !task.archived_at && task.task_date === state.selectedDate)
     .sort(compareTasks);
   const agendaTitle = formatDate(selected, { weekday: "long", day: "numeric", month: "long" });
   const agendaBody = agendaTasks.length
@@ -780,7 +759,7 @@ function renderCalendar() {
 
 function tasksForDate(date) {
   return state.tasks.filter((task) =>
-    !task.archived_at && task.task_date === localDateString(date) && task.status !== "inbox").sort(compareTasks);
+    !task.archived_at && task.task_date === localDateString(date)).sort(compareTasks);
 }
 
 function renderCalendarDay(date) {
@@ -798,7 +777,7 @@ function renderCalendarWeek(date) {
     const dateKey = localDateString(current);
     return `<section class="calendar-week-day${sameDay(current, new Date()) ? " today" : ""}" data-drop-date="${dateKey}">
       <button class="calendar-week-heading" type="button" data-action="select-calendar-date" data-date="${dateKey}"><span>${escapeHtml(formatDate(current, { weekday: "short" }))}</span><strong>${current.getDate()}</strong></button>
-      <div class="calendar-week-tasks">${tasks.length ? tasks.map((task) => `<button class="calendar-week-task${task.completed ? " completed" : ""}" type="button" draggable="true" data-drag-task="${escapeHtml(task.id)}" data-action="edit-task" data-id="${escapeHtml(task.id)}"><span class="priority-dot ${escapeHtml(task.priority)}"></span>${escapeHtml(task.title)}</button>`).join("") : '<span class="calendar-week-empty">—</span>'}</div>
+      <div class="calendar-week-tasks">${tasks.length ? tasks.map((task) => `<button class="calendar-week-task${task.completed ? " completed" : ""}" type="button" draggable="true" data-drag-task="${escapeHtml(task.id)}" data-action="edit-task" data-id="${escapeHtml(task.id)}"><span class="calendar-task-marker${task.is_urgent ? " urgent" : ""}"></span>${escapeHtml(task.title)}</button>`).join("") : '<span class="calendar-week-empty">—</span>'}</div>
       <button class="calendar-week-add" type="button" data-action="new-task-for-date" data-date="${dateKey}" aria-label="Добавить задачу">${icon("plus")}</button>
     </section>`;
   }).join("");
@@ -824,13 +803,18 @@ function renderTaskModal() {
   const defaultDate = task.task_date || (
     state.view === "calendar" ? state.selectedDate : state.view === "inbox" ? "" : ["dashboard", "my-day"].includes(state.view) ? localDateString(new Date()) : localDateString(state.anchor)
   );
-  const status = task.status || (state.view === "inbox" ? "inbox" : "todo");
+  const status = task.status || "todo";
   const isPending = state.busy;
   const selectedTagIds = new Set(task._tagIds || state.taskTags.filter((link) => link.task_id === task.id).map((link) => link.tag_id));
   const recurrence = state.recurrences.find((item) => item.id === task.recurrence_id);
-  const subtaskLines = task._subtaskTitles
-    ? task._subtaskTitles.join("\n")
-    : state.subtasks.filter((item) => item.task_id === task.id).sort((a, b) => a.position - b.position).map((item) => item.title).join("\n");
+  const quadrant = task.is_important ? (task.is_urgent ? "do" : "schedule") : (task.is_urgent ? "delegate" : "eliminate");
+  const quadrantChoices = [
+    ["do", "Сделать сейчас", "Срочно и важно"],
+    ["schedule", "Запланировать", "Важно, но не срочно"],
+    ["delegate", "Делегировать", "Срочно, но не важно"],
+    ["eliminate", "Не выполнять", "Не срочно и не важно"],
+  ].map(([value, title, description]) =>
+    `<label class="quadrant-choice ${value}"><input type="radio" name="quadrant" value="${value}" ${quadrant === value ? "checked" : ""} /><span><strong>${title}</strong><small>${description}</small></span></label>`).join("");
   return `<div class="modal-backdrop" data-action="backdrop-close">
     <form class="modal" id="task-form" aria-labelledby="task-modal-title">
       <div class="modal-head">
@@ -841,87 +825,47 @@ function renderTaskModal() {
         <label for="task-title">Что нужно сделать?</label>
         <input id="task-title" name="title" type="text" maxlength="240" required autofocus placeholder="Например, подготовить презентацию" value="${escapeHtml(task.title || "")}" />
       </div>
-      <div class="form-row">
-        <div class="form-field">
-          <label for="task-date">Плановая дата <span>(необязательно)</span></label>
-          <input id="task-date" name="task_date" type="date" value="${escapeHtml(defaultDate)}" />
-        </div>
-        <div class="form-row">
-          <div class="form-field">
-            <label for="task-category">Категория</label>
-            <select id="task-category" name="category_id">
-              <option value="">Без категории</option>
-              ${state.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${task.category_id === category.id ? "selected" : ""}>${escapeHtml(category.name)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-field">
-            <label for="task-estimate">Оценка, минут</label>
-            <input id="task-estimate" name="estimated_minutes" type="number" min="1" max="100000" value="${escapeHtml(task.estimated_minutes || "")}" placeholder="Например, 30" />
-          </div>
-        </div>
-        <div class="form-field">
-          <label for="task-description">Описание</label>
-          <textarea id="task-description" name="description" maxlength="5000" placeholder="Что важно учесть?">${escapeHtml(task.description || "")}</textarea>
-        </div>
-        <div class="form-field">
-          <label for="task-recurrence">Повторение</label>
-          <select id="task-recurrence" name="recurrence_frequency">
-            <option value="">Не повторяется</option>
-            <option value="daily" ${recurrence?.frequency === "daily" ? "selected" : ""}>Каждый день</option>
-            <option value="weekly" ${recurrence?.frequency === "weekly" ? "selected" : ""}>Каждую неделю</option>
-            <option value="monthly" ${recurrence?.frequency === "monthly" ? "selected" : ""}>Каждый месяц</option>
-            <option value="yearly" ${recurrence?.frequency === "yearly" ? "selected" : ""}>Каждый год</option>
-          </select>
-        </div>
-        ${state.tags.length ? `<fieldset class="task-tag-options"><legend>Теги</legend>${state.tags.map((tag) => `<label><input type="checkbox" name="tag_ids" value="${escapeHtml(tag.id)}" ${selectedTagIds.has(tag.id) ? "checked" : ""} /><span>#${escapeHtml(tag.name)}</span></label>`).join("")}</fieldset>` : ""}
-        <div class="form-field">
-          <label for="task-subtasks">Подзадачи <span>(по одной на строку)</span></label>
-          <textarea id="task-subtasks" name="subtasks" maxlength="3000" placeholder="Собрать материалы&#10;Подготовить черновик">${escapeHtml(subtaskLines)}</textarea>
-        </div>
-        <div class="form-field">
-          <label for="task-time">Время <span>(необязательно)</span></label>
-          <input id="task-time" name="task_time" type="time" value="${escapeHtml(formatTime(task.task_time || ""))}" />
-        </div>
+      <div class="form-row datetime-row">
+        <label class="form-field"><span>Дата</span><input id="task-date" name="task_date" type="date" value="${escapeHtml(defaultDate)}" /></label>
+        <label class="form-field"><span>Время</span><input id="task-time" name="task_time" type="time" value="${escapeHtml(formatTime(task.task_time || ""))}" /></label>
       </div>
+      <div class="form-field">
+        <label for="task-description">Описание <span>(необязательно)</span></label>
+        <textarea id="task-description" name="description" maxlength="5000" placeholder="Что важно учесть?">${escapeHtml(task.description || "")}</textarea>
+      </div>
+      <label class="form-field estimate-field"><span>Оценка времени, минут</span><input id="task-estimate" name="estimated_minutes" type="number" min="1" max="100000" value="${escapeHtml(task.estimated_minutes || "")}" placeholder="25" /></label>
       <div class="form-row">
-        <div class="form-field">
-          <label for="task-start-date">Дата начала <span>(необязательно)</span></label>
-          <input id="task-start-date" name="start_date" type="date" value="${escapeHtml(task.start_date || "")}" />
-        </div>
-        <div class="form-field">
-          <label for="task-deadline-date">Дедлайн <span>(необязательно)</span></label>
-          <input id="task-deadline-date" name="deadline_date" type="date" value="${escapeHtml(task.deadline_date || "")}" />
-        </div>
+        <label class="form-field"><span>Категория</span><select id="task-category" name="category_id">
+          <option value="">Без категории</option>
+          ${state.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${task.category_id === category.id ? "selected" : ""}>${escapeHtml(category.name)}</option>`).join("")}
+        </select></label>
+        <label class="form-field"><span>Повторение</span><select id="task-recurrence" name="recurrence_frequency">
+          <option value="">Не повторяется</option>
+          <option value="daily" ${recurrence?.frequency === "daily" ? "selected" : ""}>Каждый день</option>
+          <option value="weekly" ${recurrence?.frequency === "weekly" ? "selected" : ""}>Каждую неделю</option>
+          <option value="monthly" ${recurrence?.frequency === "monthly" ? "selected" : ""}>Каждый месяц</option>
+          <option value="yearly" ${recurrence?.frequency === "yearly" ? "selected" : ""}>Каждый год</option>
+        </select></label>
       </div>
       <div class="form-field">
         <label for="task-status">Статус</label>
         <select id="task-status" name="status">
-          <option value="inbox" ${status === "inbox" ? "selected" : ""}>Входящие</option>
           <option value="todo" ${status === "todo" ? "selected" : ""}>К выполнению</option>
           <option value="in_progress" ${status === "in_progress" ? "selected" : ""}>В процессе</option>
-          <option value="postponed" ${status === "postponed" ? "selected" : ""}>Отложено</option>
-          <option value="completed" ${status === "completed" ? "selected" : ""}>Выполнено</option>
-          <option value="cancelled" ${status === "cancelled" ? "selected" : ""}>Отменено</option>
+          <option value="completed" ${status === "completed" ? "selected" : ""}>Завершено</option>
         </select>
       </div>
-      <div class="form-field">
-        <label for="task-priority">Приоритет</label>
-        <select id="task-priority" name="priority">
-          <option value="low" ${task.priority === "low" ? "selected" : ""}>Низкий</option>
-          <option value="normal" ${!task.priority || task.priority === "normal" ? "selected" : ""}>Обычный</option>
-          <option value="high" ${task.priority === "high" ? "selected" : ""}>Высокий</option>
-          <option value="critical" ${task.priority === "critical" ? "selected" : ""}>Критический</option>
-        </select>
+      <fieldset class="quadrant-choices"><legend>Поле матрицы Эйзенхауэра</legend><div class="quadrant-choice-grid">${quadrantChoices}</div></fieldset>
+      <div class="deadline-setting">
+        <label class="checkbox-field deadline-toggle"><input type="checkbox" name="has_deadline" ${task.deadline_date ? "checked" : ""} /><span>У задачи есть дедлайн</span></label>
+        <div id="task-deadline-fields" class="form-row deadline-fields${task.deadline_date ? "" : " hidden"}">
+          <label class="form-field"><span>Дата дедлайна</span><input id="task-deadline-date" name="deadline_date" type="date" value="${escapeHtml(task.deadline_date || "")}" ${task.deadline_date ? "required" : ""} /></label>
+          <label class="form-field"><span>Время дедлайна</span><input id="task-deadline-time" name="deadline_time" type="time" value="${escapeHtml(formatTime(task.deadline_time || ""))}" /></label>
+        </div>
       </div>
-      <div class="task-flags">
-        <label><input type="checkbox" name="is_important" ${task.is_important ? "checked" : ""} /><span>Важная</span></label>
-        <label><input type="checkbox" name="is_urgent" ${task.is_urgent ? "checked" : ""} /><span>Срочная</span></label>
-        <label><input type="checkbox" name="is_favorite" ${task.is_favorite ? "checked" : ""} /><span>Избранное</span></label>
-      </div>
-      <div class="form-field">
-        <label for="task-notes">Заметка <span>(необязательно)</span></label>
-        <textarea id="task-notes" name="notes" maxlength="1000" placeholder="Детали, ссылки или контекст">${escapeHtml(task.notes || "")}</textarea>
-      </div>
+      <label class="form-field start-date-field"><span>Дата начала <small>(необязательно)</small></span><input id="task-start-date" name="start_date" type="date" value="${escapeHtml(task.start_date || "")}" /></label>
+      <div class="task-flags"><label><input type="checkbox" name="is_favorite" ${task.is_favorite ? "checked" : ""} /><span>В избранное</span></label></div>
+      ${state.tags.length ? `<fieldset class="task-tag-options"><legend>Теги</legend>${state.tags.map((tag) => `<label><input type="checkbox" name="tag_ids" value="${escapeHtml(tag.id)}" ${selectedTagIds.has(tag.id) ? "checked" : ""} /><span>#${escapeHtml(tag.name)}</span></label>`).join("")}</fieldset>` : ""}
       <p class="auth-error" id="task-error" role="alert">${escapeHtml(state.error)}</p>
       <div class="modal-actions">
         ${editing ? `<button class="text-button danger-button" type="button" data-action="delete-task" data-id="${escapeHtml(task.id)}">Удалить</button>` : ""}
@@ -989,15 +933,14 @@ function renderFocusScreen(helpers) {
   const initialSeconds = session
     ? state.focusRemainingSeconds
     : state.preferences.pomodoroMinutes * 60;
-  const taskOptions = state.tasks
-    .filter((item) => !item.archived_at && !["completed", "cancelled", "inbox"].includes(item.status))
-    .map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === task?.id ? "selected" : ""}>${escapeHtml(item.title)}</option>`)
-    .join("");
-  return `<section class="focus-workspace"><label class="focus-task-select">Задача для фокуса
-      <select id="focus-task-select" ${session ? "disabled" : ""}>
-        <option value="">Без конкретной задачи</option>${taskOptions}
-      </select>
-    </label>${renderFocusMode(
+  const focusTasks = state.tasks
+    .filter((item) => !item.archived_at && item.status !== "completed")
+    .sort(compareTasks);
+  const taskChoices = focusTasks.length
+    ? `<div class="focus-task-grid">${focusTasks.map((item) =>
+      `<button class="focus-task-option${item.id === task?.id ? " selected" : ""}" type="button" data-action="select-focus-task" data-id="${escapeHtml(item.id)}" ${session ? "disabled" : ""}><span class="focus-task-check">${item.id === task?.id ? icon("check") : ""}</span><span class="focus-task-option-title">${escapeHtml(item.title)}</span><span class="focus-task-option-meta">${item.estimated_minutes ? `${item.estimated_minutes} мин` : "Без оценки"}${item.task_time ? ` · ${escapeHtml(formatTime(item.task_time))}` : ""}</span></button>`).join("")}</div>`
+    : `<p class="empty-copy">Добавьте задачу, чтобы выбрать её для фокус-сессии.</p>`;
+  return `<section class="focus-workspace"><section class="focus-task-picker"><div class="focus-task-picker-heading"><div><p class="eyebrow">Сфокусируйтесь на одном деле</p><h2>Выберите задачу</h2></div></div>${taskChoices}</section>${renderFocusMode(
       task,
       session,
       initialSeconds,
@@ -1005,12 +948,41 @@ function renderFocusScreen(helpers) {
       todaySessions.length,
       completedFocusCount > 0 && completedFocusCount % state.preferences.longBreakEvery === 0,
       helpers,
+      task?.estimated_minutes ? {
+        estimatedMinutes: task.estimated_minutes,
+        focusMinutes: state.preferences.pomodoroMinutes,
+        shortBreakMinutes: state.preferences.shortBreakMinutes,
+        longBreakMinutes: state.preferences.longBreakMinutes,
+        longBreakEvery: state.preferences.longBreakEvery,
+      } : undefined,
     )}</section>`;
 }
 
 function renderSettingsView() {
   const themeOptions = [["system", "Как в системе"], ["dark", "Тёмная"], ["light", "Светлая"]]
     .map(([value, label]) => `<option value="${value}" ${state.preferences.theme === value ? "selected" : ""}>${label}</option>`).join("");
+  const timeZones = [
+    ["Asia/Tokyo", "Токио"],
+    ["Europe/Moscow", "Москва"],
+    ["Europe/Kaliningrad", "Калининград"],
+    ["Asia/Yekaterinburg", "Екатеринбург"],
+    ["Asia/Novosibirsk", "Новосибирск"],
+    ["Asia/Vladivostok", "Владивосток"],
+    ["Europe/Minsk", "Минск"],
+    ["Europe/Berlin", "Берлин"],
+    ["Europe/London", "Лондон"],
+    ["America/New_York", "Нью-Йорк"],
+    ["America/Los_Angeles", "Лос-Анджелес"],
+  ];
+  const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (localTimeZone && !timeZones.some(([value]) => value === localTimeZone)) {
+    timeZones.unshift([localTimeZone, `${localTimeZone} (местное)`]);
+  }
+  if (!timeZones.some(([value]) => value === state.preferences.timeZone)) {
+    timeZones.unshift([state.preferences.timeZone, state.preferences.timeZone]);
+  }
+  const timeZoneOptions = timeZones
+    .map(([value, label]) => `<option value="${escapeHtml(value)}" ${state.preferences.timeZone === value ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
   const weekOptions = [["1", "Понедельник"], ["0", "Воскресенье"]]
     .map(([value, label]) => `<option value="${value}" ${String(state.preferences.weekStartsOn) === value ? "selected" : ""}>${label}</option>`).join("");
   const categories = [...state.categories].sort((a, b) => a.position - b.position).map((category) =>
@@ -1021,6 +993,7 @@ function renderSettingsView() {
     <div class="dashboard-panel settings-panel">
       <div class="dashboard-panel-heading"><div><p class="eyebrow">Под себя</p><h2>Внешний вид и планирование</h2></div></div>
       <label class="form-field"><span>Тема</span><select data-preference="theme">${themeOptions}</select></label>
+      <label class="form-field"><span>Часовой пояс</span><select data-preference="timeZone">${timeZoneOptions}</select></label>
       <label class="form-field"><span>Начало недели</span><select data-preference="weekStartsOn">${weekOptions}</select></label>
       <label class="form-field"><span>Порог срочности, дней</span><input type="number" min="0" max="30" value="${state.preferences.urgencyThresholdDays}" data-preference="urgencyThresholdDays" /></label>
       <label class="form-field"><span>Длительность фокуса, минут</span><input type="number" min="1" max="120" value="${state.preferences.pomodoroMinutes}" data-preference="pomodoroMinutes" /></label>
@@ -1064,7 +1037,7 @@ function render() {
     const today = localDateString(new Date());
     const helpers = { escapeHtml, icon: (name) => icon(name), renderTaskCard };
     const content = state.view === "dashboard"
-      ? renderDashboard(state.tasks, state.dailyPlan, today, helpers)
+      ? renderDashboard(state.tasks, state.dailyPlan, today, helpers, new Date(), state.preferences.timeZone)
       : state.view === "my-day" ? renderMyDay(state.tasks, state.dailyPlan, today, helpers)
         : state.view === "matrix" ? renderEisenhowerMatrix(state.tasks, state.preferences.showCompletedInMatrix, helpers)
           : state.view === "analytics" ? renderAnalyticsScreen(today, helpers)
@@ -1079,6 +1052,16 @@ function render() {
     return;
   }
   app.innerHTML = renderAuth();
+}
+
+function updateLiveClock() {
+  const clock = document.querySelector("[data-live-clock]");
+  if (!clock || state.view !== "dashboard") return;
+  clock.textContent = new Intl.DateTimeFormat("ru-RU", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: state.preferences.timeZone,
+  }).format(new Date());
 }
 
 function renderAuth() {
@@ -1242,28 +1225,15 @@ async function saveTaskRecurrence(task, frequency) {
   return recurrence.id;
 }
 
-async function persistTaskRelations(task, tagIds, subtaskTitles) {
+async function persistTaskRelations(task, tagIds) {
   const uniqueTagIds = [...new Set(tagIds)];
-  const previousSubtasks = state.subtasks.filter((item) => item.task_id === task.id);
-  const subtasks = subtaskTitles.map((title, index) => {
-    const existing = previousSubtasks.find((item) => item.title === title);
-    return {
-      id: existing?.id || `local-subtask-${task.id}-${Date.now()}-${index}`,
-      task_id: task.id,
-      title,
-      completed: existing?.completed || false,
-      position: index,
-    };
-  });
 
   if (!supabase) {
     state.taskTags = [
       ...state.taskTags.filter((link) => link.task_id !== task.id),
       ...uniqueTagIds.map((tag_id) => ({ task_id: task.id, tag_id })),
     ];
-    state.subtasks = [...state.subtasks.filter((item) => item.task_id !== task.id), ...subtasks];
     saveDemoCollection(DEMO_TASK_TAGS_KEY, state.taskTags, normalizeTaskTag);
-    saveDemoCollection(DEMO_SUBTASKS_KEY, state.subtasks, normalizeSubtask);
     return;
   }
 
@@ -1275,18 +1245,6 @@ async function persistTaskRelations(task, tagIds, subtaskTitles) {
       user_id: state.user.id,
       task_id: task.id,
       tag_id,
-    })));
-    if (error) throw error;
-  }
-  const { error: subtasksDeleteError } = await supabase.from("task_subtasks").delete().eq("task_id", task.id);
-  if (subtasksDeleteError) throw subtasksDeleteError;
-  if (subtasks.length) {
-    const { error } = await supabase.from("task_subtasks").insert(subtasks.map((item) => ({
-      user_id: state.user.id,
-      task_id: task.id,
-      title: item.title,
-      completed: item.completed,
-      position: item.position,
     })));
     if (error) throw error;
   }
@@ -1334,6 +1292,7 @@ async function persistTask(task, noticeMessage = "") {
         task_time: normalizedTask.task_time,
         start_date: normalizedTask.start_date,
         deadline_date: normalizedTask.deadline_date,
+        deadline_time: normalizedTask.deadline_time,
         occurrence_date: normalizedTask.occurrence_date,
         category_id: normalizedTask.category_id,
         recurrence_id: normalizedTask.recurrence_id,
@@ -1360,8 +1319,8 @@ async function persistTask(task, noticeMessage = "") {
       savedTask = normalizeTask(result.data);
       await loadTasks();
     }
-    if (Array.isArray(task._tagIds) && Array.isArray(task._subtaskTitles)) {
-      await persistTaskRelations(savedTask, task._tagIds, task._subtaskTitles);
+    if (Array.isArray(task._tagIds)) {
+      await persistTaskRelations(savedTask, task._tagIds);
     }
     if (previousTask?.status !== "completed" && savedTask.status === "completed" && state.preferences.notifications.task_completed) {
       try {
@@ -1380,7 +1339,6 @@ async function persistTask(task, noticeMessage = "") {
           item.recurrence_id === savedTask.recurrence_id && item.occurrence_date === nextDate);
         if (nextDate && !alreadyCreated) {
           const nextTagIds = state.taskTags.filter((link) => link.task_id === savedTask.id).map((link) => link.tag_id);
-          const nextSubtaskTitles = state.subtasks.filter((item) => item.task_id === savedTask.id).map((item) => item.title);
           await persistTask({
             ...savedTask,
             id: null,
@@ -1390,7 +1348,6 @@ async function persistTask(task, noticeMessage = "") {
             completed: false,
             completed_at: null,
             _tagIds: nextTagIds,
-            _subtaskTitles: nextSubtaskTitles,
           });
         }
       }
@@ -1411,7 +1368,7 @@ async function loadTasks() {
   if (!supabase || !state.user) return;
   const { data, error } = await supabase
     .from("tasks")
-    .select("id,user_id,title,description,task_date,task_time,start_date,deadline_date,occurrence_date,category_id,recurrence_id,estimated_minutes,priority,notes,status,completed,completed_at,archived_at,is_important,is_urgent,is_favorite,created_at,updated_at")
+    .select("id,user_id,title,description,task_date,task_time,start_date,deadline_date,deadline_time,occurrence_date,category_id,recurrence_id,estimated_minutes,priority,notes,status,completed,completed_at,archived_at,is_important,is_urgent,is_favorite,created_at,updated_at")
     .order("task_date", { ascending: true, nullsFirst: false })
     .order("task_time", { ascending: true, nullsFirst: false });
 
@@ -1681,7 +1638,7 @@ async function scanNotifications() {
   const now = new Date();
   const today = localDateString(now);
   const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const activeTasks = state.tasks.filter((task) => !task.archived_at && !["completed", "cancelled", "inbox"].includes(task.status));
+  const activeTasks = state.tasks.filter((task) => !task.archived_at && task.status !== "completed");
   const reminders = [];
   for (const task of activeTasks) {
     if (state.preferences.notifications.overdue && task.deadline_date && task.deadline_date < today) {
@@ -2085,13 +2042,17 @@ async function handleClick(event) {
       delegate: { is_important: false, is_urgent: true },
       eliminate: { is_important: false, is_urgent: false },
     }[button.dataset.quadrant];
-    state.modalTask = { status: "todo", ...(flags || {}) };
+    state.modalTask = { status: "todo", ...flags };
     render();
   } else if (action === "analytics-period") {
     state.analyticsPeriod = button.dataset.period;
     render();
   } else if (action === "start-focus") {
     await startFocusSession("focus");
+  } else if (action === "select-focus-task") {
+    if (state.focusSessions.some((item) => item.status === "running" || item.status === "paused")) return;
+    state.focusTaskId = button.dataset.id;
+    render();
   } else if (action === "start-short-break") {
     await startFocusSession("short_break");
   } else if (action === "start-long-break") {
@@ -2100,10 +2061,6 @@ async function handleClick(event) {
     await pauseFocusSession();
   } else if (action === "finish-focus") {
     await finishFocusSession();
-  } else if (action === "exit-focus") {
-    await pauseFocusSession();
-    state.view = "dashboard";
-    render();
   } else if (action === "focus-complete-task") {
     const activeSession = state.focusSessions.find((item) => item.id === state.activeFocusSessionId);
     const task = state.tasks.find((item) => item.id === (state.focusTaskId || activeSession?.task_id));
@@ -2174,7 +2131,7 @@ async function handleClick(event) {
     }
   } else if (action === "new-task") {
     state.error = "";
-    state.modalTask = state.view === "inbox" ? { status: "inbox", task_date: null } : { status: "todo" };
+    state.modalTask = state.view === "inbox" ? { status: "todo", task_date: null } : { status: "todo" };
     render();
     document.querySelector("#task-title")?.focus();
   } else if (action === "edit-task") {
@@ -2201,17 +2158,14 @@ async function handleClick(event) {
       recurrence_id: null,
       recurrence_frequency: "",
       _tagIds: state.taskTags.filter((link) => link.task_id === task.id).map((link) => link.tag_id),
-      _subtaskTitles: state.subtasks.filter((item) => item.task_id === task.id).sort((a, b) => a.position - b.position).map((item) => item.title),
     };
     render();
   } else if (action === "bulk-apply") {
     const status = document.querySelector("#bulk-status")?.value;
-    const priority = document.querySelector("#bulk-priority")?.value;
     const changes = {};
     if (status) changes.status = status;
-    if (priority) changes.priority = priority;
     if (!Object.keys(changes).length) {
-      state.error = "Выберите статус или приоритет для изменения.";
+      state.error = "Выберите статус для изменения.";
       render();
       return;
     }
@@ -2251,10 +2205,8 @@ async function handleClick(event) {
       });
       if (completing) {
         const todayTasks = state.tasks.filter((item) =>
-          !item.archived_at &&
-          item.task_date === localDateString(new Date()) &&
-          item.status !== "inbox" &&
-          item.status !== "cancelled");
+            !item.archived_at &&
+            item.task_date === localDateString(new Date()));
         const finishedToday = todayTasks.length > 0 && todayTasks.every((item) => item.completed);
         showNotice(finishedToday ? "День закрыт. Отличная работа!" : "Есть! Ещё один шаг сделан.");
         if (finishedToday) celebrateToday();
@@ -2447,6 +2399,13 @@ app.addEventListener("drop", async (event) => {
 
 app.addEventListener("change", async (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.name === "has_deadline") {
+    const fields = document.querySelector("#task-deadline-fields");
+    const dateInput = document.querySelector("#task-deadline-date");
+    fields?.classList.toggle("hidden", !target.checked);
+    if (dateInput instanceof HTMLInputElement) dateInput.required = target.checked;
+    return;
+  }
   if (target instanceof HTMLInputElement && target.name === "plan_date" && state.planModalOpen) {
     state.planModalDate = target.value;
     render();
@@ -2464,11 +2423,6 @@ app.addEventListener("change", async (event) => {
     render();
     return;
   }
-  if (target instanceof HTMLSelectElement && target.id === "task-priority-filter") {
-    state.taskPriorityFilter = target.value;
-    render();
-    return;
-  }
   if (target instanceof HTMLSelectElement && target.id === "task-category-filter") {
     state.taskCategoryFilter = target.value;
     render();
@@ -2476,11 +2430,6 @@ app.addEventListener("change", async (event) => {
   }
   if (target instanceof HTMLSelectElement && target.id === "task-sort") {
     state.taskSort = target.value;
-    render();
-    return;
-  }
-  if (target instanceof HTMLSelectElement && target.id === "focus-task-select") {
-    state.focusTaskId = target.value || null;
     render();
     return;
   }
@@ -2492,16 +2441,6 @@ app.addEventListener("change", async (event) => {
       console.error("Could not save matrix preferences:", error);
     }
     render();
-    return;
-  }
-  if (target instanceof HTMLSelectElement && target.dataset.action === "matrix-quadrant") {
-    const flags = {
-      do: { is_important: true, is_urgent: true },
-      schedule: { is_important: true, is_urgent: false },
-      delegate: { is_important: false, is_urgent: true },
-      eliminate: { is_important: false, is_urgent: false },
-    }[target.value];
-    if (flags) await changeTask(target.dataset.taskId, flags);
     return;
   }
   if (target instanceof HTMLSelectElement && target.dataset.preference) {
@@ -2629,9 +2568,10 @@ app.addEventListener("submit", async (event) => {
       task_time: null,
       start_date: null,
       deadline_date: null,
+      deadline_time: null,
       priority: "normal",
       notes: "",
-      status: "inbox",
+      status: "todo",
       completed: false,
       completed_at: null,
       is_important: false,
@@ -2648,33 +2588,42 @@ app.addEventListener("submit", async (event) => {
     const title = String(formData.get("title") || "").trim();
     const taskDate = String(formData.get("task_date") || "") || null;
     const status = String(formData.get("status") || "todo");
-    if (!title || (!taskDate && !["inbox", "completed", "cancelled"].includes(status))) {
+    const taskTime = String(formData.get("task_time") || "") || null;
+    const hasDeadline = formData.has("has_deadline");
+    const deadlineDate = hasDeadline ? String(formData.get("deadline_date") || "") || null : null;
+    if (!title || (taskTime && !taskDate) || (hasDeadline && !deadlineDate)) {
       const error = document.querySelector("#task-error");
       if (error) error.textContent = !title
         ? "Укажите название задачи."
-        : "Укажите плановую дату или выберите статус «Входящие».";
+        : taskTime && !taskDate
+          ? "Укажите дату, чтобы добавить время задачи."
+          : "Укажите дату дедлайна или отключите его.";
       return;
     }
+    const quadrant = String(formData.get("quadrant") || "eliminate");
+    const quadrantFlags = {
+      do: { is_important: true, is_urgent: true },
+      schedule: { is_important: true, is_urgent: false },
+      delegate: { is_important: false, is_urgent: true },
+      eliminate: { is_important: false, is_urgent: false },
+    }[quadrant] || { is_important: false, is_urgent: false };
     const submittedTask = {
       ...(state.modalTask || {}),
       title,
       task_date: taskDate,
-      task_time: String(formData.get("task_time") || ""),
+      task_time: taskTime,
       start_date: String(formData.get("start_date") || "") || null,
-      deadline_date: String(formData.get("deadline_date") || "") || null,
+      deadline_date: deadlineDate,
+      deadline_time: hasDeadline ? String(formData.get("deadline_time") || "") || null : null,
       description: String(formData.get("description") || "").trim(),
       category_id: String(formData.get("category_id") || "") || null,
       estimated_minutes: String(formData.get("estimated_minutes") || "") ? Number(formData.get("estimated_minutes")) : null,
-      priority: String(formData.get("priority") || "normal"),
       recurrence_frequency: String(formData.get("recurrence_frequency") || ""),
       _tagIds: formData.getAll("tag_ids").map(String),
-      _subtaskTitles: String(formData.get("subtasks") || "").split(/\r?\n/).map((title) => title.trim()).filter(Boolean),
       status,
-      notes: String(formData.get("notes") || "").trim(),
       completed: status === "completed",
       completed_at: status === "completed" ? state.modalTask?.completed_at || null : null,
-      is_important: formData.has("is_important"),
-      is_urgent: formData.has("is_urgent"),
+      ...quadrantFlags,
       is_favorite: formData.has("is_favorite"),
     };
     state.modalTask = submittedTask;
@@ -2791,6 +2740,7 @@ function start() {
     }
   });
   state.notificationTimerHandle = window.setInterval(runNotificationScan, 60000);
+  state.clockTimerHandle = window.setInterval(updateLiveClock, 15000);
 
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("./service-worker.js").catch((error) => {
