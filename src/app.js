@@ -79,7 +79,10 @@ const state = {
   activityModalId: null,
   activityModalDefaults: null,
   dailyTaskSearch: "",
+  plannerCenterOnNow: false,
 };
+
+let timelinePointerDrag = null;
 
 const app = document.querySelector("#app");
 const iconPaths = {
@@ -369,7 +372,7 @@ function renderDayPlanner() {
           <h4>На ${escapeHtml(formatDate(fromDateString(date), { day: "numeric", month: "short" }))}</h4>
           <div class="activity-library-list">
             ${state.tasks.filter((task) => !task.archived_at && task.status !== "completed" && task.task_date === date).map((task) =>
-              `<button class="library-item" type="button" data-action="quick-add-task" data-task-id="${escapeHtml(task.id)}" draggable="true">
+              `<button class="library-item" type="button" data-action="quick-add-task" data-task-id="${escapeHtml(task.id)}">
                 <span class="library-item-icon task">${icon("check")}</span>
                 <span class="library-item-copy"><strong>${escapeHtml(task.title)}</strong><small>${task.estimated_minutes ? formatDurationMinutes(task.estimated_minutes) : "Указать время"}</small></span>
               </button>`).join("") || `<p class="empty-copy">Нет задач на эту дату.</p>`}
@@ -379,7 +382,7 @@ function renderDayPlanner() {
           <h4>Повседневные</h4>
           <div class="activity-library-list">
             ${state.dailyTaskTemplates.map((template) =>
-              `<button class="library-item" type="button" data-action="quick-add-template" data-template-id="${escapeHtml(template.id)}" draggable="true">
+              `<button class="library-item" type="button" data-action="quick-add-template" data-template-id="${escapeHtml(template.id)}">
                 <span class="library-item-icon daily">${icon("sparkle")}</span>
                 <span class="library-item-copy"><strong>${escapeHtml(template.title)}</strong><small>${formatDurationMinutes(template.duration_minutes)}</small></span>
               </button>`).join("") || `<p class="empty-copy">Нет шаблонов.</p>`}
@@ -391,7 +394,7 @@ function renderDayPlanner() {
           ${hourMarkup}
           ${freeMarkup}
           ${activityMarkup}
-          ${isToday && lineTop !== null ? `<div class="timeline-now" style="top:${lineTop}px"><span>${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}</span></div>` : ""}
+          ${isToday && lineTop !== null ? `<div id="timeline-now-marker" class="timeline-now" style="top:${lineTop}px"><span>${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}</span></div>` : ""}
         </div>
       </section>
     </div>`;
@@ -1336,6 +1339,18 @@ function render() {
                       : state.view === "archive" ? renderArchiveView() : renderTasksView();
     app.innerHTML = renderShell(content);
     enhanceChoiceFields(app, state.preferences.weekStartsOn);
+    if (state.view === "my-day" && state.plannerCenterOnNow) {
+      state.plannerCenterOnNow = false;
+      requestAnimationFrame(() => {
+        const shell = app.querySelector(".timeline-shell");
+        const marker = app.querySelector("#timeline-now-marker");
+        if (!shell) return;
+        const now = new Date();
+        const currentOffset = ((now.getHours() * 60 + now.getMinutes() - 6 * 60) / 60) * 64;
+        const targetOffset = marker ? marker.offsetTop : Math.max(0, currentOffset);
+        shell.scrollTop = Math.max(0, targetOffset - shell.clientHeight / 2);
+      });
+    }
     return;
   }
   app.innerHTML = renderAuth();
@@ -1967,6 +1982,48 @@ async function deletePlannedActivity(activityId) {
   if (!supabase) saveDemoCollection(DEMO_PLANNED_ACTIVITIES_KEY, state.plannedActivities, normalizePlannedActivity);
 }
 
+async function placeLibraryItemOnTimeline(kind, itemId, date, startTime) {
+  const task = kind === "task" ? state.tasks.find((item) => item.id === itemId) : null;
+  const template = kind === "daily" ? state.dailyTaskTemplates.find((item) => item.id === itemId) : null;
+  const source = task || template;
+  if (!source) return;
+  const duration = task?.estimated_minutes || template?.duration_minutes || 30;
+  const start = timeToMinutes(startTime);
+  const end = Math.min(24 * 60, start + duration);
+  if (end <= start) {
+    state.error = "Для этой активности не осталось времени до конца дня.";
+    render();
+    return;
+  }
+  const endTime = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+  const intersection = state.plannedActivities.find((activity) =>
+    activity.plan_date === date &&
+    overlaps({ startTime: activity.start_time, endTime: activity.end_time }, { startTime, endTime }));
+  if (intersection && !window.confirm(`Пересечение с «${intersection.title_snapshot}». Добавить активность всё равно?`)) return;
+  const activity = normalizePlannedActivity({
+    id: `local-activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    plan_date: date,
+    end_date: date,
+    start_time: startTime,
+    end_time: endTime,
+    activity_type: kind,
+    task_id: task?.id || null,
+    template_id: template?.id || null,
+    title_snapshot: source.title,
+    duration_minutes: end - start,
+    completed: false,
+    completed_at: null,
+    color: kind === "daily" ? "#5e8ee7" : "#9299ff",
+    description: "",
+    recurrence_id: null,
+  });
+  await savePlannedActivity(activity);
+  state.selectedDate = date;
+  state.error = "";
+  render();
+  showNotice("Добавлено в план дня");
+}
+
 async function saveDailyPlan(taskId, date, groupName, position) {
   const existing = state.dailyPlan.find((item) => item.task_id === taskId && item.plan_date === date);
   if (!supabase) {
@@ -2412,6 +2469,7 @@ async function handleClick(event) {
       state.selectedDate = localDateString(state.anchor);
     } else if (state.view === "my-day") {
       state.selectedDate = localDateString(new Date());
+      state.plannerCenterOnNow = true;
     }
     state.error = "";
     render();
@@ -2528,9 +2586,11 @@ async function handleClick(event) {
     }
   } else if (action === "shift-planner-date") {
     state.selectedDate = localDateString(shiftDate(fromDateString(state.selectedDate), Number(button.dataset.dir)));
+    state.plannerCenterOnNow = true;
     render();
   } else if (action === "planner-today") {
     state.selectedDate = localDateString(new Date());
+    state.plannerCenterOnNow = true;
     render();
   } else if (action === "fill-free-time") {
     state.activityModalDefaults = {
@@ -2874,6 +2934,86 @@ async function handleClick(event) {
 
 app.addEventListener("click", handleClick);
 
+app.addEventListener("pointerdown", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const source = event.target.closest(".library-item");
+  if (!source || event.button === 2) return;
+  const taskId = source.dataset.taskId;
+  const templateId = source.dataset.templateId;
+  if (!taskId && !templateId) return;
+  timelinePointerDrag = {
+    pointerId: event.pointerId,
+    source,
+    kind: taskId ? "task" : "daily",
+    itemId: taskId || templateId,
+    startX: event.clientX,
+    startY: event.clientY,
+    active: false,
+    ghost: null,
+    target: null,
+  };
+});
+
+window.addEventListener("pointermove", (event) => {
+  const drag = timelinePointerDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 7) {
+    drag.active = true;
+    drag.source.classList.add("library-item-dragging");
+    const ghost = document.createElement("div");
+    ghost.className = "timeline-drag-ghost";
+    ghost.textContent = drag.source.querySelector(".library-item-copy strong")?.textContent || drag.source.textContent || "";
+    document.body.append(ghost);
+    drag.ghost = ghost;
+  }
+  if (!drag.active) return;
+  event.preventDefault();
+  if (drag.ghost) {
+    drag.ghost.style.left = `${event.clientX + 14}px`;
+    drag.ghost.style.top = `${event.clientY + 14}px`;
+  }
+  const pointed = document.elementFromPoint(event.clientX, event.clientY);
+  const target = pointed instanceof Element ? pointed.closest("[data-timeline-date]") : null;
+  if (drag.target && drag.target !== target) drag.target.classList.remove("drop-target");
+  drag.target = target;
+  if (target) target.classList.add("drop-target");
+});
+
+window.addEventListener("pointerup", (event) => {
+  const drag = timelinePointerDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (drag.active) {
+    event.preventDefault();
+    const pointed = document.elementFromPoint(event.clientX, event.clientY);
+    const timeline = pointed instanceof Element ? pointed.closest("[data-timeline-date]") : null;
+    if (timeline) {
+      const shell = timeline.closest(".timeline-shell");
+      const rect = timeline.getBoundingClientRect();
+      const y = Math.max(0, event.clientY - rect.top + (shell?.scrollTop || 0));
+      const minutes = Math.min(23 * 60 + 45, 6 * 60 + Math.round((y / 64) * 4) * 15);
+      const startTime = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+      placeLibraryItemOnTimeline(drag.kind, drag.itemId, timeline.dataset.timelineDate, startTime)
+        .catch((error) => {
+          console.error("Could not place library item on timeline:", error);
+          state.error = error.message || "Не удалось добавить элемент в план.";
+          render();
+        });
+    }
+  }
+  drag.source.classList.remove("library-item-dragging");
+  drag.target?.classList.remove("drop-target");
+  drag.ghost?.remove();
+  timelinePointerDrag = null;
+});
+
+window.addEventListener("pointercancel", () => {
+  if (!timelinePointerDrag) return;
+  timelinePointerDrag.source.classList.remove("library-item-dragging");
+  timelinePointerDrag.target?.classList.remove("drop-target");
+  timelinePointerDrag.ghost?.remove();
+  timelinePointerDrag = null;
+});
+
 app.addEventListener("dragstart", (event) => {
   const activity = event.target.closest("[data-action='edit-activity']");
   if (activity && event.dataTransfer) {
@@ -2914,7 +3054,8 @@ app.addEventListener("drop", async (event) => {
   if (timeline && event.dataTransfer) {
     event.preventDefault();
     const rect = timeline.getBoundingClientRect();
-    const y = Math.max(0, event.clientY - rect.top);
+    const shell = timeline.closest(".timeline-shell");
+    const y = Math.max(0, event.clientY - rect.top + (shell?.scrollTop || 0));
     const rawMinutes = 6 * 60 + Math.round((y / 64) * 60 / 15) * 15;
     const dropMinutes = Math.min(23 * 60 + 45, rawMinutes);
     const startTime = `${String(Math.floor(dropMinutes / 60)).padStart(2, "0")}:${String(dropMinutes % 60).padStart(2, "0")}`;
@@ -2995,6 +3136,7 @@ app.addEventListener("change", async (event) => {
   if (target instanceof HTMLInputElement && target.dataset.action === "planner-date") {
     if (target.value) {
       state.selectedDate = target.value;
+      state.plannerCenterOnNow = true;
       render();
     }
     return;
