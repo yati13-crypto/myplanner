@@ -84,7 +84,7 @@ export function renderDashboard(
   const upcomingMarkup = [...upcomingGroups.entries()].map(([date, group]) =>
     `<section class="upcoming-group">
       <h3>${helpers.escapeHtml(dateLabel(date, { weekday: "short", day: "numeric", month: "short" }))}</h3>
-      ${group.map(helpers.renderTaskCard).join("")}
+      <div class="upcoming-group-list">${group.map(helpers.renderTaskCard).join("")}</div>
     </section>`).join("");
   const todayMarkup = todays.length
     ? `<div class="task-list">${todays.map(helpers.renderTaskCard).join("")}</div>`

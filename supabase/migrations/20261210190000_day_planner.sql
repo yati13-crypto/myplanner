@@ -39,17 +39,35 @@ create index if not exists planned_activities_user_date_idx
 alter table public.planned_activities
   add column if not exists recurrence_id uuid;
 
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'planned_activities_user_recurrence_fk'
+  ) then
+    alter table public.planned_activities
+      add constraint planned_activities_user_recurrence_fk
+      foreign key (user_id, recurrence_id)
+      references public.task_recurrences (user_id, id)
+      on delete set null;
+  end if;
+end
+$$;
+
 alter table public.planned_activities enable row level security;
 alter table public.daily_task_templates enable row level security;
 
 grant select, insert, update, delete on public.daily_task_templates to authenticated;
 grant select, insert, update, delete on public.planned_activities to authenticated;
 
+drop policy if exists "Users can manage their daily templates" on public.daily_task_templates;
 create policy "Users can manage their daily templates"
   on public.daily_task_templates for all
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can manage their planned activities" on public.planned_activities;
 create policy "Users can manage their planned activities"
   on public.planned_activities for all
   using (auth.uid() = user_id)

@@ -7,6 +7,7 @@ import { getNextOccurrenceDate } from "../src/domain/recurrence.ts";
 import { normalizeDailyPlanItem, normalizeFocusSession, normalizeRecurrence, normalizeTaskTag } from "../src/domain/workspace.ts";
 import { normalizeDailyTaskTemplate, normalizePlannedActivity } from "../src/domain/workspace.ts";
 import { addMinutes, findFreeRanges, overlaps, timeToMinutes } from "../src/domain/planner.ts";
+import { occurrenceMatchesDate } from "../src/domain/planner.ts";
 
 describe("productivity domain", () => {
   it("maps importance and urgency independently to Eisenhower quadrants", () => {
@@ -151,5 +152,20 @@ describe("productivity domain", () => {
       { startTime: "12:00", endTime: "13:00" },
       { startTime: "14:00", endTime: "24:00" },
     ]);
+  });
+
+  it("matches recurring event dates across daily, weekly, monthly and yearly rules", () => {
+    const base = {
+      interval_count: 1,
+      weekdays: [],
+      month_day: null,
+      year_month: null,
+      ends_on: null,
+    };
+    assert.equal(occurrenceMatchesDate("2026-12-10", "2026-12-12", { ...base, frequency: "daily" }), true);
+    assert.equal(occurrenceMatchesDate("2026-12-10", "2026-12-12", { ...base, frequency: "custom", interval_count: 2 }), true);
+    assert.equal(occurrenceMatchesDate("2026-12-10", "2026-12-14", { ...base, frequency: "weekly", weekdays: [1] }), true);
+    assert.equal(occurrenceMatchesDate("2026-12-10", "2027-01-10", { ...base, frequency: "monthly", month_day: 10 }), true);
+    assert.equal(occurrenceMatchesDate("2026-12-10", "2027-12-10", { ...base, frequency: "yearly", month_day: 10, year_month: 12 }), true);
   });
 });

@@ -4,7 +4,7 @@ import { normalizeTask } from "./domain/task";
 import { getNextOccurrenceDate } from "./domain/recurrence";
 import { defaultPreferences, normalizePreferences } from "./domain/preferences";
 import { normalizeCategory, normalizeDailyPlanItem, normalizeDailyTaskTemplate, normalizeFocusSession, normalizeNotification, normalizePlannedActivity, normalizeRecurrence, normalizeSubtask, normalizeTag, normalizeTaskTag } from "./domain/workspace";
-import { addMinutes, findFreeRanges, overlaps, timeToMinutes } from "./domain/planner";
+import { addMinutes, findFreeRanges, occurrenceMatchesDate, overlaps, timeToMinutes } from "./domain/planner";
 import { renderAnalyticsView, renderDashboard, renderEisenhowerMatrix, renderFocusMode, renderMyDay } from "./features/productivityViews";
 import { enhanceChoiceFields } from "./choiceFields";
 
@@ -167,6 +167,13 @@ function renderActivityModal() {
   const duration = existing?.duration_minutes || defaults.duration_minutes || 30;
   const end = existing?.end_time || addMinutes(start, duration);
   const color = existing?.color || defaults.color || (activityType === "daily" ? "#5e8ee7" : activityType === "event" ? "#f0a66a" : "#9299ff");
+  const recurrence = existing?.recurrence_id
+    ? state.recurrences.find((item) => item.id === existing.recurrence_id)
+    : null;
+  const recurrenceFrequency = recurrence?.frequency || "never";
+  const recurrenceInterval = recurrence?.interval_count || 1;
+  const recurrenceEndsOn = recurrence?.ends_on || "";
+  const recurrenceWeekdays = new Set(recurrence?.weekdays || []);
   return `<div class="modal-backdrop" data-action="backdrop-close">
     <form class="modal" id="activity-form" aria-labelledby="activity-title">
       <div class="modal-head"><h2 class="modal-title" id="activity-title">${existing ? "Изменить" : "Добавить"} ${typeLabel}</h2><button class="icon-button modal-close" type="button" data-action="close-activity-modal" aria-label="Закрыть">${icon("close")}</button></div>
@@ -183,6 +190,28 @@ function renderActivityModal() {
         <label class="form-field"><span>Окончание</span><input type="time" name="end_time" value="${escapeHtml(end)}" step="900" required /></label>
       </div>
       ${activityType === "event" ? `<label class="form-field"><span>Цвет события</span><input type="color" name="color" value="${escapeHtml(color)}" /></label>` : `<input type="hidden" name="color" value="${escapeHtml(color)}" />`}
+      ${activityType === "event" ? `
+        <div class="repeat-section">
+          <label class="form-field"><span>Повторять</span>
+            <select name="recurrence_frequency">
+              <option value="" ${!recurrence ? "selected" : ""}>Никогда</option>
+              <option value="daily" ${recurrenceFrequency === "daily" ? "selected" : ""}>Каждый день</option>
+              <option value="custom" ${recurrenceFrequency === "custom" ? "selected" : ""}>Через каждые N дней</option>
+              <option value="weekly" ${recurrenceFrequency === "weekly" ? "selected" : ""}>Каждую неделю</option>
+              <option value="monthly" ${recurrenceFrequency === "monthly" ? "selected" : ""}>Каждый месяц</option>
+              <option value="yearly" ${recurrenceFrequency === "yearly" ? "selected" : ""}>Каждый год</option>
+            </select>
+          </label>
+          <div class="repeat-options">
+            <label class="form-field"><span>Интервал</span><input type="number" name="recurrence_interval" min="1" max="365" value="${recurrenceInterval}" /></label>
+            <label class="form-field"><span>Повторять до</span><input type="date" name="recurrence_ends_on" value="${escapeHtml(recurrenceEndsOn)}" /></label>
+          </div>
+          <fieldset class="weekday-options"><legend>Дни недели</legend>
+            ${[
+              [1, "Пн"], [2, "Вт"], [3, "Ср"], [4, "Чт"], [5, "Пт"], [6, "Сб"], [7, "Вс"],
+            ].map(([day, label]) => `<label><input type="checkbox" name="recurrence_weekday" value="${day}" ${recurrenceWeekdays.has(day) ? "checked" : ""} />${label}</label>`).join("")}
+          </fieldset>
+        </div>` : ""}
       ${activityType === "event" ? `<label class="form-field"><span>Описание</span><textarea name="description" maxlength="5000" rows="3">${escapeHtml(existing?.description || "")}</textarea></label>` : ""}
       ${existing?.activity_type !== "event" ? `<label class="check-field"><input type="checkbox" name="completed" ${existing?.completed ? "checked" : ""} /><span>Отметить выполненным</span></label>` : ""}
       <div class="overlap-warning" data-overlap-warning></div>
@@ -239,7 +268,15 @@ function renderDailyTasksView() {
 function renderDayPlanner() {
   const date = state.selectedDate || localDateString(new Date());
   const activities = state.plannedActivities
-    .filter((activity) => activity.plan_date === date)
+    .filter((activity) => {
+      if (activity.plan_date === date) return true;
+      if (activity.activity_type !== "event" || !activity.recurrence_id) return false;
+      const rule = state.recurrences.find((item) => item.id === activity.recurrence_id);
+      return Boolean(rule && occurrenceMatchesDate(activity.plan_date, date, rule));
+    })
+    .map((activity) => activity.plan_date === date
+      ? activity
+      : { ...activity, id: `${activity.id}@${date}`, plan_date: date })
     .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time));
   const ranges = activities.map((activity) => ({ startTime: activity.start_time, endTime: activity.end_time }));
   const freeRanges = findFreeRanges(ranges);
@@ -1447,6 +1484,53 @@ async function saveTaskRecurrence(task, frequency) {
   const recurrence = normalizeRecurrence(result.data);
   state.recurrences = [...state.recurrences.filter((item) => item.id !== recurrence.id), recurrence];
   return recurrence.id;
+}
+
+async function saveActivityRecurrence(activityId, activityDate, frequency, intervalCount, weekdays, endsOn) {
+  if (!frequency) return null;
+  const existingActivity = state.plannedActivities.find((item) => item.id === activityId);
+  const existing = state.recurrences.find((item) => item.id === existingActivity?.recurrence_id);
+  const monthDay = Number(activityDate.slice(8, 10));
+  const yearMonth = Number(activityDate.slice(5, 7));
+  const recurrence = normalizeRecurrence({
+    id: existing?.id || `local-recurrence-${activityId || Date.now()}`,
+    frequency,
+    interval_count: intervalCount,
+    weekdays,
+    month_day: monthDay,
+    year_month: yearMonth,
+    ends_on: endsOn || null,
+    enabled: true,
+  });
+  if (!supabase || !state.user) {
+    state.recurrences = [
+      ...state.recurrences.filter((item) => item.id !== recurrence.id),
+      recurrence,
+    ];
+    saveDemoCollection(DEMO_RECURRENCES_KEY, state.recurrences, normalizeRecurrence);
+    return recurrence.id;
+  }
+  const payload = {
+    user_id: state.user.id,
+    frequency,
+    interval_count: intervalCount,
+    weekdays,
+    month_day: monthDay,
+    year_month: yearMonth,
+    ends_on: endsOn || null,
+    enabled: true,
+    updated_at: new Date().toISOString(),
+  };
+  const result = existing
+    ? await supabase.from("task_recurrences").update(payload).eq("id", existing.id).select().single()
+    : await supabase.from("task_recurrences").insert(payload).select().single();
+  if (result.error) throw result.error;
+  const saved = normalizeRecurrence(result.data);
+  state.recurrences = [
+    ...state.recurrences.filter((item) => item.id !== saved.id),
+    saved,
+  ];
+  return saved.id;
 }
 
 async function persistTaskRelations(task, tagIds) {
@@ -2815,7 +2899,8 @@ app.addEventListener("drop", async (event) => {
         state.activityModalId = null;
         render();
       } else if (activityId) {
-        const activity = state.plannedActivities.find((item) => item.id === activityId);
+        const baseActivityId = activityId.includes("@") ? activityId.slice(0, activityId.indexOf("@")) : activityId;
+        const activity = state.plannedActivities.find((item) => item.id === baseActivityId);
         if (activity) {
           const duration = timeToMinutes(activity.end_time) - timeToMinutes(activity.start_time);
           const endMinutes = Math.min(24 * 60, dropMinutes + duration);
@@ -3074,8 +3159,26 @@ app.addEventListener("submit", async (event) => {
       return;
     }
     try {
+      let recurrenceId = null;
+      if (activityType === "event") {
+        const frequency = String(formData.get("recurrence_frequency") || "");
+        if (frequency) {
+          const intervalCount = Math.max(1, Math.min(365, Number(formData.get("recurrence_interval")) || 1));
+          const weekdays = formData.getAll("recurrence_weekday").map(Number);
+          const endsOn = String(formData.get("recurrence_ends_on") || "");
+          recurrenceId = await saveActivityRecurrence(
+            activityId || `local-activity-${Date.now()}`,
+            planDate,
+            frequency,
+            intervalCount,
+            weekdays,
+            endsOn,
+          );
+        }
+      }
+      const finalActivityId = activityId || `local-activity-${Date.now()}`;
       const activity = normalizePlannedActivity({
-        id: activityId || `local-activity-${Date.now()}`,
+        id: finalActivityId,
         plan_date: planDate,
         start_time: startTime,
         end_time: endTime,
@@ -3088,7 +3191,7 @@ app.addEventListener("submit", async (event) => {
         completed_at: formData.has("completed") ? new Date().toISOString() : null,
         color: String(formData.get("color") || (activityType === "daily" ? "#5e8ee7" : activityType === "event" ? "#f0a66a" : "#9299ff")),
         description: String(formData.get("description") || ""),
-        recurrence_id: null,
+        recurrence_id: recurrenceId,
       });
       await savePlannedActivity(activity);
       if (activity.task_id) {

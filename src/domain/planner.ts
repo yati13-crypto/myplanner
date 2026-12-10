@@ -47,3 +47,47 @@ export function findFreeRanges(ranges: TimeRange[], dayStart = "06:00", dayEnd =
   if (cursor < end) free.push({ startTime: minutesToTime(cursor), endTime: minutesToTime(end) });
   return free;
 }
+
+export function occurrenceMatchesDate(
+  startDate: string,
+  targetDate: string,
+  rule: {
+    frequency: "daily" | "weekly" | "monthly" | "yearly" | "custom";
+    interval_count: number;
+    weekdays: number[];
+    month_day: number | null;
+    year_month: number | null;
+    ends_on: string | null;
+  },
+): boolean {
+  if (targetDate < startDate) return false;
+  if (rule.ends_on && targetDate > rule.ends_on) return false;
+  const [startYear = 0, startMonth = 1, startDay = 1] = startDate.split("-").map(Number);
+  const [targetYear = 0, targetMonth = 1, targetDay = 1] = targetDate.split("-").map(Number);
+  const start = new Date(startYear, startMonth - 1, startDay);
+  const target = new Date(targetYear, targetMonth - 1, targetDay);
+  if (rule.frequency === "daily" || rule.frequency === "custom") {
+    const diff = Math.round((Date.UTC(targetYear, targetMonth - 1, targetDay) - Date.UTC(startYear, startMonth - 1, startDay)) / 86400000);
+    return diff % rule.interval_count === 0;
+  }
+  if (rule.frequency === "weekly") {
+    if (rule.weekdays.length) {
+      const diffDays = Math.round((Date.UTC(targetYear, targetMonth - 1, targetDay) - Date.UTC(startYear, startMonth - 1, startDay)) / 86400000);
+      const weekDiff = Math.floor(diffDays / 7);
+      const weekday = target.getDay() || 7;
+      return weekDiff % rule.interval_count === 0 && rule.weekdays.includes(weekday);
+    }
+    const diffDays = Math.round((Date.UTC(targetYear, targetMonth - 1, targetDay) - Date.UTC(startYear, startMonth - 1, startDay)) / 86400000);
+    return diffDays >= 0 && diffDays % (rule.interval_count * 7) === 0;
+  }
+  if (rule.frequency === "monthly") {
+    const monthDiff = (targetYear - startYear) * 12 + targetMonth - startMonth;
+    return monthDiff >= 0 && monthDiff % rule.interval_count === 0 &&
+      targetDay === (rule.month_day || startDay);
+  }
+  const month = rule.year_month || startMonth;
+  const day = rule.month_day || startDay;
+  const yearDiff = targetYear - startYear;
+  return yearDiff >= 0 && yearDiff % rule.interval_count === 0 &&
+    targetMonth === month && targetDay === day;
+}

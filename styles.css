@@ -854,7 +854,8 @@ h1 {
 .dashboard-empty { padding: 25px 8px; }
 .upcoming-group { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: start; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
 .upcoming-group h3 { margin: 12px 0 0; color: var(--muted); font-size: 12px; text-transform: capitalize; }
-.upcoming-group .task-card { margin-bottom: 7px; }
+.upcoming-group-list { display: grid; min-width: 0; gap: 7px; }
+.upcoming-group .task-card { width: 100%; margin: 0; }
 .daily-tasks-heading, .day-planner-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .daily-tasks-heading h2, .day-planner-heading h2 { margin: 0 0 7px; font: 700 24px "Manrope", sans-serif; }
 .daily-tasks-heading p:not(.eyebrow), .day-planner-heading p:not(.eyebrow) { margin: 0; color: var(--muted); }
@@ -912,6 +913,11 @@ h1 {
 .timeline-now span { position:absolute; left:-58px; top:-8px; width:52px; color:var(--accent); font-size:9px; text-align:right; }
 .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .overlap-warning { min-height:0; color:var(--amber); font-size:11px; }
+.repeat-section { display:grid; gap:10px; padding-top:4px; }
+.repeat-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.weekday-options { display:flex; flex-wrap:wrap; gap:7px; padding:9px 10px; border:1px solid var(--line); border-radius:12px; }
+.weekday-options legend { padding:0 5px; color:var(--muted); font-size:11px; }
+.weekday-options label { display:inline-flex; align-items:center; gap:5px; min-height:30px; padding:0 7px; border-radius:8px; background:var(--panel-raised); color:var(--muted); font-size:11px; }
 .my-day-heading { margin-bottom: 14px; }
 .day-plan-progress { height: 7px; overflow: hidden; margin-bottom: 20px; border-radius: 99px; background: var(--panel-raised); }
 .day-plan-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--green)); box-shadow: 0 0 16px var(--accent-glow); transition: width 180ms ease; }
@@ -1049,6 +1055,8 @@ h1 {
   .dashboard-stat-value { font-size: 23px; }
   .upcoming-group { grid-template-columns: 1fr; gap: 6px; }
   .upcoming-group h3 { margin-top: 0; }
+  .repeat-options { grid-template-columns:1fr; }
+  .weekday-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
   .matrix-intro { align-items: start; }
   .settings-notifications { grid-template-columns: 1fr; }
   .calendar-toolbar { align-items: start; flex-direction: column; }
