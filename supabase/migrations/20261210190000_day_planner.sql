@@ -14,6 +14,7 @@ create table if not exists public.planned_activities (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   plan_date date not null,
+  end_date date,
   start_time time not null,
   end_time time not null,
   activity_type text not null check (activity_type in ('task', 'daily', 'event')),
@@ -38,6 +39,30 @@ create index if not exists planned_activities_user_date_idx
 
 alter table public.planned_activities
   add column if not exists recurrence_id uuid;
+
+alter table public.planned_activities
+  add column if not exists end_date date;
+
+update public.planned_activities
+set end_date = plan_date
+where end_date is null;
+
+alter table public.planned_activities
+  alter column end_date set default null,
+  alter column end_date set not null;
+
+alter table public.planned_activities
+  drop constraint if exists planned_activity_time_check;
+
+alter table public.planned_activities
+  add constraint planned_activity_date_time_check
+  check (
+    end_date >= plan_date
+    and (
+      end_date > plan_date
+      or end_time > start_time
+    )
+  );
 
 do $$
 begin

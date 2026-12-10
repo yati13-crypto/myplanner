@@ -51,6 +51,7 @@ export interface PlannedActivity {
   id: string;
   user_id?: string;
   plan_date: string;
+  end_date: string;
   start_time: string;
   end_time: string;
   activity_type: PlannedActivityType;
@@ -231,6 +232,13 @@ export function normalizePlannedActivity(value: unknown): PlannedActivity {
   if (typeof value.plan_date !== "string" || !isValidDateOnly(value.plan_date)) {
     throw new Error("Invalid planned activity date.");
   }
+  const endDate = value.end_date === undefined || value.end_date === null || value.end_date === ""
+    ? value.plan_date
+    : value.end_date;
+  if (typeof endDate !== "string" || !isValidDateOnly(endDate)) {
+    throw new Error("Invalid planned activity end date.");
+  }
+  if (endDate < value.plan_date) throw new Error("Invalid planned activity date range.");
   const startTime = requiredString(value.start_time, 8, "planned activity start");
   const endTime = requiredString(value.end_time, 8, "planned activity end");
   if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(startTime) ||
@@ -247,6 +255,7 @@ export function normalizePlannedActivity(value: unknown): PlannedActivity {
     id: requiredId(value.id, "planned activity id"),
     ...optionalOwner(value.user_id),
     plan_date: value.plan_date,
+    end_date: endDate,
     start_time: startTime.slice(0, 5),
     end_time: endTime.slice(0, 5),
     activity_type: activityType,

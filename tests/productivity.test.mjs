@@ -126,6 +126,7 @@ describe("productivity domain", () => {
     assert.equal(normalizePlannedActivity({
       id: "activity-1",
       plan_date: "2026-12-10",
+      end_date: "2026-12-10",
       start_time: "18:00",
       end_time: "18:30",
       activity_type: "daily",
@@ -135,6 +136,18 @@ describe("productivity domain", () => {
       completed: false,
       color: "#5e8ee7",
     }).title_snapshot, "Почитать книгу");
+    assert.equal(normalizePlannedActivity({
+      id: "sleep-1",
+      plan_date: "2026-12-10",
+      end_date: "2026-12-11",
+      start_time: "23:00",
+      end_time: "07:00",
+      activity_type: "event",
+      title_snapshot: "Сон",
+      duration_minutes: 480,
+      completed: false,
+      color: "#9299ff",
+    }).end_date, "2026-12-11");
   });
 
   it("detects overlaps and calculates free timeline ranges", () => {

@@ -163,6 +163,7 @@ function renderActivityModal() {
   const typeLabel = activityType === "task" ? "обычную задачу" : activityType === "daily" ? "повседневное занятие" : "событие";
   const title = existing?.title_snapshot || defaults.title || "";
   const date = existing?.plan_date || defaults.plan_date || state.selectedDate || localDateString(new Date());
+  const endDate = existing?.end_date || date;
   const start = existing?.start_time || defaults.start_time || "09:00";
   const duration = existing?.duration_minutes || defaults.duration_minutes || 30;
   const end = existing?.end_time || addMinutes(start, duration);
@@ -184,7 +185,10 @@ function renderActivityModal() {
       ${activityType === "task" || activityType === "daily"
         ? `<label class="form-field"><span>Название</span><input type="text" name="title" maxlength="240" value="${escapeHtml(title)}" ${activityType === "task" ? "readonly" : ""} required /></label>`
         : `<label class="form-field"><span>Название события</span><input type="text" name="title" maxlength="240" value="${escapeHtml(title)}" required /></label>`}
-      <label class="form-field"><span>Дата</span><input type="date" name="plan_date" value="${escapeHtml(date)}" required /></label>
+      <div class="form-grid">
+        <label class="form-field"><span>Начинается</span><input type="date" name="plan_date" value="${escapeHtml(date)}" required /></label>
+        ${activityType === "event" ? `<label class="form-field"><span>Заканчивается</span><input type="date" name="end_date" value="${escapeHtml(endDate)}" required /></label>` : `<span></span>`}
+      </div>
       <div class="form-grid">
         <label class="form-field"><span>Начало</span><input type="time" name="start_time" value="${escapeHtml(start)}" step="900" required /></label>
         <label class="form-field"><span>Окончание</span><input type="time" name="end_time" value="${escapeHtml(end)}" step="900" required /></label>
@@ -270,13 +274,39 @@ function renderDayPlanner() {
   const activities = state.plannedActivities
     .filter((activity) => {
       if (activity.plan_date === date) return true;
+      if (activity.end_date && date > activity.plan_date && date <= activity.end_date) return true;
       if (activity.activity_type !== "event" || !activity.recurrence_id) return false;
       const rule = state.recurrences.find((item) => item.id === activity.recurrence_id);
-      return Boolean(rule && occurrenceMatchesDate(activity.plan_date, date, rule));
+      if (!rule) return false;
+      if (occurrenceMatchesDate(activity.plan_date, date, rule)) return true;
+      if (activity.end_date > activity.plan_date) {
+        const previousDate = localDateString(shiftDate(fromDateString(date), -1));
+        return previousDate >= activity.plan_date && occurrenceMatchesDate(activity.plan_date, previousDate, rule);
+      }
+      return false;
     })
-    .map((activity) => activity.plan_date === date
-      ? activity
-      : { ...activity, id: `${activity.id}@${date}`, plan_date: date })
+    .map((activity) => {
+      if (activity.plan_date === date && (!activity.end_date || activity.end_date === date)) return activity;
+      let isOccurrenceStart = activity.plan_date === date;
+      if (activity.activity_type === "event" && activity.recurrence_id) {
+        const rule = state.recurrences.find((item) => item.id === activity.recurrence_id);
+        isOccurrenceStart = Boolean(rule && occurrenceMatchesDate(activity.plan_date, date, rule));
+      }
+      const isContinuation = !isOccurrenceStart && activity.plan_date < date;
+      const displayStart = isContinuation ? "00:00" : activity.start_time;
+      const displayEnd = isContinuation
+        ? activity.end_time
+        : activity.end_date && activity.end_date > activity.plan_date
+          ? "24:00"
+          : activity.end_time;
+      return {
+        ...activity,
+        id: `${activity.id}@${date}`,
+        plan_date: date,
+        start_time: displayStart,
+        end_time: displayEnd,
+      };
+    })
     .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time));
   const ranges = activities.map((activity) => ({ startTime: activity.start_time, endTime: activity.end_time }));
   const freeRanges = findFreeRanges(ranges);
@@ -334,24 +364,27 @@ function renderDayPlanner() {
     <div class="day-planner-layout">
       <aside class="activity-library">
         <header><h3>Быстрое добавление</h3></header>
-        <div class="activity-library-tabs">
-          <button class="active" type="button" data-action="activity-library-tab" data-tab="tasks">Задачи</button>
-          <button type="button" data-action="activity-library-tab" data-tab="daily">Повседневные</button>
-          <button type="button" data-action="activity-library-tab" data-tab="events">События</button>
-        </div>
-        <div class="activity-library-list" data-library-tab="tasks">
-          ${state.tasks.filter((task) => !task.archived_at && task.status !== "completed").slice(0, 20).map((task) =>
-            `<button class="library-item" type="button" data-action="quick-add-task" data-task-id="${escapeHtml(task.id)}" draggable="true">
-              <span>${escapeHtml(task.title)}</span><small>${task.estimated_minutes ? formatDurationMinutes(task.estimated_minutes) : "Указать время"}</small>
-            </button>`).join("") || `<p class="empty-copy">Нет активных задач.</p>`}
-        </div>
-        <div class="activity-library-list" data-library-tab="daily" hidden>
-          ${state.dailyTaskTemplates.map((template) =>
-            `<button class="library-item" type="button" data-action="quick-add-template" data-template-id="${escapeHtml(template.id)}" draggable="true">
-              <span>${escapeHtml(template.title)}</span><small>${formatDurationMinutes(template.duration_minutes)}</small>
-            </button>`).join("") || `<p class="empty-copy">Нет шаблонов.</p>`}
-        </div>
-        <button class="quiet-button activity-event-button" type="button" data-action="new-event" data-library-tab="events" hidden>${icon("plus")}Создать событие</button>
+        <label class="library-search"><input type="search" data-action="library-search" placeholder="Поиск" aria-label="Поиск элементов" /><span>Перетащите на таймлайн</span></label>
+        <section class="library-section">
+          <h4>На ${escapeHtml(formatDate(fromDateString(date), { day: "numeric", month: "short" }))}</h4>
+          <div class="activity-library-list">
+            ${state.tasks.filter((task) => !task.archived_at && task.status !== "completed" && task.task_date === date).map((task) =>
+              `<button class="library-item" type="button" data-action="quick-add-task" data-task-id="${escapeHtml(task.id)}" draggable="true">
+                <span class="library-item-icon task">${icon("check")}</span>
+                <span class="library-item-copy"><strong>${escapeHtml(task.title)}</strong><small>${task.estimated_minutes ? formatDurationMinutes(task.estimated_minutes) : "Указать время"}</small></span>
+              </button>`).join("") || `<p class="empty-copy">Нет задач на эту дату.</p>`}
+          </div>
+        </section>
+        <section class="library-section">
+          <h4>Повседневные</h4>
+          <div class="activity-library-list">
+            ${state.dailyTaskTemplates.map((template) =>
+              `<button class="library-item" type="button" data-action="quick-add-template" data-template-id="${escapeHtml(template.id)}" draggable="true">
+                <span class="library-item-icon daily">${icon("sparkle")}</span>
+                <span class="library-item-copy"><strong>${escapeHtml(template.title)}</strong><small>${formatDurationMinutes(template.duration_minutes)}</small></span>
+              </button>`).join("") || `<p class="empty-copy">Нет шаблонов.</p>`}
+          </div>
+        </section>
       </aside>
       <section class="timeline-shell" aria-label="Таймлайн дня">
         <div class="timeline-grid" data-timeline-date="${escapeHtml(date)}">
@@ -1898,6 +1931,7 @@ async function savePlannedActivity(activity) {
   const payload = {
     user_id: state.user.id,
     plan_date: normalizedInput.plan_date,
+    end_date: normalizedInput.end_date,
     start_time: normalizedInput.start_time,
     end_time: normalizedInput.end_time,
     activity_type: normalizedInput.activity_type,
@@ -3054,6 +3088,13 @@ app.addEventListener("change", async (event) => {
 
 app.addEventListener("input", (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.dataset.action === "library-search") {
+    const query = target.value.trim().toLowerCase();
+    document.querySelectorAll(".activity-library .library-item").forEach((item) => {
+      item.hidden = !item.textContent?.toLowerCase().includes(query);
+    });
+    return;
+  }
   if (target instanceof HTMLInputElement && target.dataset.action === "daily-template-search") {
     state.dailyTaskSearch = target.value;
     render();
@@ -3135,19 +3176,29 @@ app.addEventListener("submit", async (event) => {
     const formData = new FormData(event.target);
     const activityId = String(formData.get("activity_id") || "");
     const planDate = String(formData.get("plan_date") || "");
+    const activityType = String(formData.get("activity_type") || "event");
+    const endDate = activityType === "event"
+      ? String(formData.get("end_date") || planDate)
+      : planDate;
     const startTime = String(formData.get("start_time") || "");
     const endTime = String(formData.get("end_time") || "");
     const title = String(formData.get("title") || "").trim();
-    const activityType = String(formData.get("activity_type") || "event");
     if (!title || !planDate || !startTime || !endTime) return;
+    if (endDate < planDate) {
+      state.error = "Дата окончания не может быть раньше даты начала.";
+      render();
+      return;
+    }
     const startMinutes = timeToMinutes(startTime);
     const endMinutes = timeToMinutes(endTime);
-    if (endMinutes <= startMinutes) {
+    if (endDate === planDate && endMinutes <= startMinutes) {
       state.error = "Время окончания должно быть позже времени начала.";
       render();
       return;
     }
-    const duration = endMinutes - startMinutes;
+    const duration = endDate === planDate
+      ? endMinutes - startMinutes
+      : ((Math.round((fromDateString(endDate).getTime() - fromDateString(planDate).getTime()) / 86400000) * 24 * 60) + endMinutes - startMinutes);
     const overlapsWith = state.plannedActivities.find((item) =>
       item.id !== activityId &&
       item.plan_date === planDate &&
@@ -3180,6 +3231,7 @@ app.addEventListener("submit", async (event) => {
       const activity = normalizePlannedActivity({
         id: finalActivityId,
         plan_date: planDate,
+        end_date: endDate,
         start_time: startTime,
         end_time: endTime,
         activity_type: activityType,
