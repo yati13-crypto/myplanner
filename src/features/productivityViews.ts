@@ -102,7 +102,7 @@ export function renderDashboard(
     </section>
     <div class="dashboard-grid">
       <section class="dashboard-panel dashboard-today">
-        <div class="dashboard-panel-heading"><div><p class="eyebrow">Рабочий список</p><h2>Сегодня</h2></div><button class="quiet-button" type="button" data-action="navigate" data-view="my-day">Мой день</button></div>
+        <div class="dashboard-panel-heading"><div><p class="eyebrow">Рабочий список</p><h2>Сегодня</h2></div><button class="quiet-button" type="button" data-action="navigate" data-view="my-day">План дня</button></div>
         ${todayMarkup}
       </section>
       <section class="dashboard-panel dashboard-main">

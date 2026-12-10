@@ -36,6 +36,37 @@ export interface DailyPlanItem {
   position: number;
 }
 
+export interface DailyTaskTemplate {
+  id: string;
+  user_id?: string;
+  title: string;
+  duration_minutes: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type PlannedActivityType = "task" | "daily" | "event";
+
+export interface PlannedActivity {
+  id: string;
+  user_id?: string;
+  plan_date: string;
+  start_time: string;
+  end_time: string;
+  activity_type: PlannedActivityType;
+  task_id: string | null;
+  template_id: string | null;
+  title_snapshot: string;
+  duration_minutes: number;
+  completed: boolean;
+  completed_at: string | null;
+  color: string;
+  description: string;
+  recurrence_id: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface TaskRecurrence {
   id: string;
   frequency: RecurrenceFrequency;
@@ -172,6 +203,62 @@ export function normalizeDailyPlanItem(value: unknown): DailyPlanItem {
     plan_date: value.plan_date,
     group_name: group,
     position: position(value.position),
+  };
+}
+
+export function normalizeDailyTaskTemplate(value: unknown): DailyTaskTemplate {
+  if (!isRecord(value)) throw new Error("Invalid daily task template.");
+  const duration = value.duration_minutes;
+  if (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1 || duration > 1440) {
+    throw new Error("Invalid daily task duration.");
+  }
+  return {
+    id: requiredId(value.id, "daily task template id"),
+    ...optionalOwner(value.user_id),
+    title: requiredString(value.title, 240, "daily task title"),
+    duration_minutes: duration,
+    ...(typeof value.created_at === "string" ? { created_at: value.created_at } : {}),
+    ...(typeof value.updated_at === "string" ? { updated_at: value.updated_at } : {}),
+  };
+}
+
+export function normalizePlannedActivity(value: unknown): PlannedActivity {
+  if (!isRecord(value)) throw new Error("Invalid planned activity.");
+  const activityType = value.activity_type;
+  if (activityType !== "task" && activityType !== "daily" && activityType !== "event") {
+    throw new Error("Invalid planned activity type.");
+  }
+  if (typeof value.plan_date !== "string" || !isValidDateOnly(value.plan_date)) {
+    throw new Error("Invalid planned activity date.");
+  }
+  const startTime = requiredString(value.start_time, 8, "planned activity start");
+  const endTime = requiredString(value.end_time, 8, "planned activity end");
+  if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(startTime) ||
+      !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(endTime)) {
+    throw new Error("Invalid planned activity time.");
+  }
+  const duration = value.duration_minutes;
+  if (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1 || duration > 1440) {
+    throw new Error("Invalid planned activity duration.");
+  }
+  const color = typeof value.color === "string" ? value.color : "#9299ff";
+  if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error("Invalid planned activity color.");
+  return {
+    id: requiredId(value.id, "planned activity id"),
+    ...optionalOwner(value.user_id),
+    plan_date: value.plan_date,
+    start_time: startTime.slice(0, 5),
+    end_time: endTime.slice(0, 5),
+    activity_type: activityType,
+    task_id: nullableString(value.task_id, "planned task id"),
+    template_id: nullableString(value.template_id, "planned template id"),
+    title_snapshot: requiredString(value.title_snapshot, 240, "planned activity title"),
+    duration_minutes: duration,
+    completed: value.completed === true,
+    completed_at: nullableString(value.completed_at, "planned activity completion"),
+    color,
+    description: typeof value.description === "string" ? value.description : "",
+    recurrence_id: nullableString(value.recurrence_id, "planned activity recurrence"),
   };
 }
 

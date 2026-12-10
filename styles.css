@@ -855,6 +855,63 @@ h1 {
 .upcoming-group { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: start; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
 .upcoming-group h3 { margin: 12px 0 0; color: var(--muted); font-size: 12px; text-transform: capitalize; }
 .upcoming-group .task-card { margin-bottom: 7px; }
+.daily-tasks-heading, .day-planner-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.daily-tasks-heading h2, .day-planner-heading h2 { margin: 0 0 7px; font: 700 24px "Manrope", sans-serif; }
+.daily-tasks-heading p:not(.eyebrow), .day-planner-heading p:not(.eyebrow) { margin: 0; color: var(--muted); }
+.daily-tasks-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.search-box { display:flex; align-items:center; gap:8px; width:min(320px, 100%); height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--muted); }
+.search-box svg { width:16px; height:16px; }
+.search-box input { flex:1; min-width:0; border:0; outline:0; background:transparent; color:var(--text); }
+.daily-template-count { color:var(--muted); font-size:12px; }
+.daily-template-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.daily-template-card { position:relative; min-height:125px; padding:16px; border:1px solid var(--line); border-radius:18px; background:var(--panel); transition:160ms ease; }
+.daily-template-card:hover { border-color:var(--line-strong); background:var(--panel-raised); box-shadow:0 14px 34px rgba(0,0,0,.12); }
+.daily-template-main { display:flex; width:calc(100% - 46px); min-height:58px; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:7px; padding:0; border:0; background:transparent; cursor:pointer; text-align:left; }
+.daily-template-title { font-size:14px; font-weight:700; }
+.daily-template-duration { color:var(--muted); font-size:12px; }
+.daily-template-add { position:absolute; top:12px; right:12px; }
+.daily-template-actions { display:flex; gap:7px; opacity:0; transition:160ms ease; }
+.daily-template-card:hover .daily-template-actions, .daily-template-card:focus-within .daily-template-actions { opacity:1; }
+.daily-template-actions .text-button { min-height:32px; padding:0 7px; font-size:10px; }
+.daily-template-actions svg { width:14px; height:14px; }
+.danger-text { color:var(--red) !important; }
+.day-date-controls { display:flex; align-items:center; gap:7px; }
+.date-input { height:41px; display:flex; align-items:center; padding:0 8px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+.date-input input { border:0; background:transparent; color:var(--text); }
+.day-planner-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+.day-planner-stats article { display:flex; min-height:68px; flex-direction:column; justify-content:center; gap:5px; padding:12px 14px; border:1px solid var(--line); border-radius:15px; background:var(--panel); }
+.day-planner-stats span { color:var(--muted); font-size:10px; }
+.day-planner-stats strong { font-size:15px; }
+.day-planner-layout { display:grid; grid-template-columns:210px minmax(0,1fr); gap:12px; }
+.activity-library { height:fit-content; padding:14px; border:1px solid var(--line); border-radius:18px; background:var(--panel); }
+.activity-library h3 { margin:0 0 12px; font-size:13px; }
+.activity-library-tabs { display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; margin-bottom:10px; }
+.activity-library-tabs button { min-height:34px; padding:4px; border:1px solid var(--line); border-radius:9px; background:transparent; color:var(--muted); cursor:pointer; font-size:9px; }
+.activity-library-tabs button.active { border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); color:var(--text); }
+.activity-library-list { display:grid; gap:7px; max-height:400px; overflow:auto; }
+.library-item { display:flex; min-height:48px; flex-direction:column; align-items:flex-start; justify-content:center; gap:4px; padding:8px 10px; border:1px solid var(--line); border-radius:11px; background:var(--panel-raised); cursor:grab; text-align:left; }
+.library-item:hover { border-color:var(--line-strong); }
+.library-item span { width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+.library-item small { color:var(--muted); font-size:9px; }
+.activity-event-button { width:100%; margin-top:8px; }
+.timeline-shell { min-width:0; height:1152px; overflow:hidden; border:1px solid var(--line); border-radius:18px; background:var(--panel); }
+.timeline-grid { position:relative; height:1152px; margin-left:58px; border-left:1px solid var(--line); background:repeating-linear-gradient(to bottom, transparent 0, transparent 63px, var(--line) 63px, var(--line) 64px); }
+.timeline-hour { position:absolute; left:-58px; width:58px; height:1px; }
+.timeline-hour span { position:absolute; top:-7px; right:8px; color:var(--muted); font-size:10px; }
+.timeline-free { position:absolute; left:8px; right:8px; display:flex; min-height:24px; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:2px; padding:5px 8px; border:1px dashed transparent; border-radius:9px; background:transparent; color:transparent; opacity:.1; cursor:pointer; transition:160ms ease; }
+.timeline-free:hover { border-color:var(--line-strong); background:var(--panel-raised); color:var(--muted); opacity:1; }
+.timeline-free span { font-size:9px; }
+.timeline-free small { font-size:9px; }
+.timeline-activity { position:absolute; z-index:3; left:8px; width:calc(100% - 16px); display:flex; flex-direction:column; align-items:flex-start; gap:3px; overflow:hidden; padding:8px 30px 8px 10px; border:1px solid rgba(255,255,255,.09); border-radius:11px; color:#fff; box-shadow:0 8px 22px rgba(0,0,0,.14); cursor:grab; text-align:left; transition:height 160ms ease, transform 160ms ease, filter 160ms ease; }
+.timeline-activity:hover { filter:brightness(1.08); transform:translateX(2px); }
+.timeline-activity.completed { filter:saturate(.55); opacity:.72; text-decoration:line-through; }
+.timeline-activity-time { font-size:9px; opacity:.82; }
+.timeline-activity strong { max-width:100%; overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.timeline-check { position:absolute; right:9px; top:9px; display:grid; width:17px; height:17px; place-items:center; border:1px solid rgba(255,255,255,.28); border-radius:50%; font-size:10px; }
+.timeline-now { position:absolute; z-index:5; left:0; right:0; height:1px; background:var(--accent); box-shadow:0 0 8px var(--accent-glow); pointer-events:none; }
+.timeline-now span { position:absolute; left:-58px; top:-8px; width:52px; color:var(--accent); font-size:9px; text-align:right; }
+.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.overlap-warning { min-height:0; color:var(--amber); font-size:11px; }
 .my-day-heading { margin-bottom: 14px; }
 .day-plan-progress { height: 7px; overflow: hidden; margin-bottom: 20px; border-radius: 99px; background: var(--panel-raised); }
 .day-plan-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--green)); box-shadow: 0 0 16px var(--accent-glow); transition: width 180ms ease; }
@@ -970,6 +1027,16 @@ h1 {
   .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
+  .daily-tasks-heading, .day-planner-heading { align-items:flex-start; flex-direction:column; }
+  .daily-template-grid { grid-template-columns:1fr; }
+  .daily-template-actions { opacity:1; }
+  .day-date-controls { width:100%; flex-wrap:wrap; }
+  .date-input { flex:1; }
+  .day-planner-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .day-planner-layout { grid-template-columns:1fr; }
+  .activity-library { order:2; }
+  .timeline-shell { height:960px; overflow-y:auto; }
+  .timeline-grid { min-height:1152px; }
   .mobile-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; left: 7px; right: 7px; }
   .mobile-nav .side-link { min-width: 0; min-height: 50px; flex-direction: column; gap: 3px; padding: 4px 1px; }
   .mobile-nav .side-link .nav-icon { width: 16px; height: 16px; flex-basis: 16px; }

@@ -3,7 +3,8 @@ import { getEisenhowerQuadrant, getUrgencyFromDeadline } from "./domain/eisenhow
 import { normalizeTask } from "./domain/task";
 import { getNextOccurrenceDate } from "./domain/recurrence";
 import { defaultPreferences, normalizePreferences } from "./domain/preferences";
-import { normalizeCategory, normalizeDailyPlanItem, normalizeFocusSession, normalizeNotification, normalizeRecurrence, normalizeSubtask, normalizeTag, normalizeTaskTag } from "./domain/workspace";
+import { normalizeCategory, normalizeDailyPlanItem, normalizeDailyTaskTemplate, normalizeFocusSession, normalizeNotification, normalizePlannedActivity, normalizeRecurrence, normalizeSubtask, normalizeTag, normalizeTaskTag } from "./domain/workspace";
+import { addMinutes, findFreeRanges, overlaps, timeToMinutes } from "./domain/planner";
 import { renderAnalyticsView, renderDashboard, renderEisenhowerMatrix, renderFocusMode, renderMyDay } from "./features/productivityViews";
 import { enhanceChoiceFields } from "./choiceFields";
 
@@ -23,6 +24,8 @@ const DEMO_RECURRENCES_KEY = "plan-demo-recurrences-v1";
 const DEMO_FOCUS_SESSIONS_KEY = "plan-demo-focus-sessions-v1";
 const DEMO_NOTIFICATIONS_KEY = "plan-demo-notifications-v1";
 const DEMO_PREFERENCES_KEY = "plan-demo-preferences-v1";
+const DEMO_DAILY_TEMPLATES_KEY = "plan-demo-daily-task-templates-v1";
+const DEMO_PLANNED_ACTIVITIES_KEY = "plan-demo-planned-activities-v1";
 const themeValues = ["dark", "light", "dark-pink", "light-pink", "system"];
 
 const state = {
@@ -36,6 +39,8 @@ const state = {
   recurrences: [],
   focusSessions: [],
   notifications: [],
+  dailyTaskTemplates: [],
+  plannedActivities: [],
   preferences: normalizePreferences(defaultPreferences),
   view: "dashboard",
   matrixShowCompleted: false,
@@ -70,6 +75,10 @@ const state = {
   calendarChannel: null,
   lastCompletedTaskId: null,
   deleteConfirmTaskId: null,
+  dailyTaskTemplateModalId: null,
+  activityModalId: null,
+  activityModalDefaults: null,
+  dailyTaskSearch: "",
 };
 
 const app = document.querySelector("#app");
@@ -131,6 +140,57 @@ function renderPlanModal() {
   </div>`;
 }
 
+function renderDailyTemplateModal() {
+  const template = state.dailyTaskTemplates.find((item) => item.id === state.dailyTaskTemplateModalId);
+  const isEdit = Boolean(template);
+  return `<div class="modal-backdrop" data-action="backdrop-close">
+    <form class="modal" id="daily-template-form" aria-labelledby="daily-template-title">
+      <div class="modal-head"><h2 class="modal-title" id="daily-template-title">${isEdit ? "Изменить повседневную задачу" : "Добавить повседневную задачу"}</h2><button class="icon-button modal-close" type="button" data-action="close-daily-template-modal" aria-label="Закрыть">${icon("close")}</button></div>
+      <input type="hidden" name="template_id" value="${isEdit ? escapeHtml(template.id) : ""}" />
+      <label class="form-field"><span>Название задачи</span><input type="text" name="title" maxlength="240" value="${isEdit ? escapeHtml(template.title) : ""}" required /></label>
+      <label class="form-field"><span>Продолжительность (минуты)</span><input type="number" name="duration" min="1" max="1440" value="${isEdit ? template.duration_minutes : 30}" required /></label>
+      <div class="modal-actions"><span></span><div class="modal-actions-end"><button class="quiet-button" type="button" data-action="close-daily-template-modal">Отмена</button><button class="primary-button" type="submit">${isEdit ? "Сохранить" : "Создать"}</button></div></div>
+    </form>
+  </div>`;
+}
+
+function renderActivityModal() {
+  const existing = state.activityModalId
+    ? state.plannedActivities.find((item) => item.id === state.activityModalId)
+    : null;
+  const defaults = state.activityModalDefaults || {};
+  const activityType = existing?.activity_type || defaults.activity_type || "event";
+  const typeLabel = activityType === "task" ? "обычную задачу" : activityType === "daily" ? "повседневное занятие" : "событие";
+  const title = existing?.title_snapshot || defaults.title || "";
+  const date = existing?.plan_date || defaults.plan_date || state.selectedDate || localDateString(new Date());
+  const start = existing?.start_time || defaults.start_time || "09:00";
+  const duration = existing?.duration_minutes || defaults.duration_minutes || 30;
+  const end = existing?.end_time || addMinutes(start, duration);
+  const color = existing?.color || defaults.color || (activityType === "daily" ? "#5e8ee7" : activityType === "event" ? "#f0a66a" : "#9299ff");
+  return `<div class="modal-backdrop" data-action="backdrop-close">
+    <form class="modal" id="activity-form" aria-labelledby="activity-title">
+      <div class="modal-head"><h2 class="modal-title" id="activity-title">${existing ? "Изменить" : "Добавить"} ${typeLabel}</h2><button class="icon-button modal-close" type="button" data-action="close-activity-modal" aria-label="Закрыть">${icon("close")}</button></div>
+      <input type="hidden" name="activity_id" value="${existing ? escapeHtml(existing.id) : ""}" />
+      <input type="hidden" name="activity_type" value="${escapeHtml(activityType)}" />
+      <input type="hidden" name="task_id" value="${escapeHtml(existing?.task_id || defaults.task_id || "")}" />
+      <input type="hidden" name="template_id" value="${escapeHtml(existing?.template_id || defaults.template_id || "")}" />
+      ${activityType === "task" || activityType === "daily"
+        ? `<label class="form-field"><span>Название</span><input type="text" name="title" maxlength="240" value="${escapeHtml(title)}" ${activityType === "task" ? "readonly" : ""} required /></label>`
+        : `<label class="form-field"><span>Название события</span><input type="text" name="title" maxlength="240" value="${escapeHtml(title)}" required /></label>`}
+      <label class="form-field"><span>Дата</span><input type="date" name="plan_date" value="${escapeHtml(date)}" required /></label>
+      <div class="form-grid">
+        <label class="form-field"><span>Начало</span><input type="time" name="start_time" value="${escapeHtml(start)}" step="900" required /></label>
+        <label class="form-field"><span>Окончание</span><input type="time" name="end_time" value="${escapeHtml(end)}" step="900" required /></label>
+      </div>
+      ${activityType === "event" ? `<label class="form-field"><span>Цвет события</span><input type="color" name="color" value="${escapeHtml(color)}" /></label>` : `<input type="hidden" name="color" value="${escapeHtml(color)}" />`}
+      ${activityType === "event" ? `<label class="form-field"><span>Описание</span><textarea name="description" maxlength="5000" rows="3">${escapeHtml(existing?.description || "")}</textarea></label>` : ""}
+      ${existing?.activity_type !== "event" ? `<label class="check-field"><input type="checkbox" name="completed" ${existing?.completed ? "checked" : ""} /><span>Отметить выполненным</span></label>` : ""}
+      <div class="overlap-warning" data-overlap-warning></div>
+      <div class="modal-actions"><span>${existing ? `<button class="text-button danger-text" type="button" data-action="delete-activity" data-activity-id="${escapeHtml(existing.id)}">${icon("trash")}Удалить</button>` : ""}</span><div class="modal-actions-end"><button class="quiet-button" type="button" data-action="close-activity-modal">Отмена</button><button class="primary-button" type="submit">${existing ? "Сохранить" : "Создать"}</button></div></div>
+    </form>
+  </div>`;
+}
+
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
@@ -139,6 +199,132 @@ function escapeHtml(value = "") {
     '"': "&quot;",
     "'": "&#39;",
   })[char]);
+}
+
+function formatDurationMinutes(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+  if (hours && remaining) return `${hours} ч ${remaining} мин`;
+  if (hours) return `${hours} ч`;
+  return `${remaining} мин`;
+}
+
+function renderDailyTasksView() {
+  const query = state.dailyTaskSearch.trim().toLowerCase();
+  const templates = state.dailyTaskTemplates
+    .filter((template) => template.title.toLowerCase().includes(query))
+    .sort((a, b) => a.title.localeCompare(b.title, "ru"));
+  return `<section class="daily-tasks-heading">
+    <div><p class="eyebrow">Повседневные занятия</p><h2>Повседневные задачи</h2><p>Твои регулярные занятия, которые можно добавить в план на любой день.</p></div>
+    <button class="primary-button" type="button" data-action="new-daily-template">${icon("plus")}Добавить задачу</button>
+  </section>
+  <div class="daily-tasks-toolbar">
+    <label class="search-box">${icon("search")}<input type="search" data-action="daily-template-search" placeholder="Поиск по названию" value="${escapeHtml(state.dailyTaskSearch)}" /></label>
+    <span class="daily-template-count">${templates.length} ${plural(templates.length, "шаблон", "шаблона", "шаблонов")}</span>
+  </div>
+  <div class="daily-template-grid">${templates.length ? templates.map((template) => `
+    <article class="daily-template-card">
+      <button class="daily-template-main" type="button" data-action="open-daily-template" data-template-id="${escapeHtml(template.id)}">
+        <span class="daily-template-title">${escapeHtml(template.title)}</span>
+        <span class="daily-template-duration">${formatDurationMinutes(template.duration_minutes)}</span>
+      </button>
+      <button class="icon-button daily-template-add" type="button" data-action="add-template-to-day" data-template-id="${escapeHtml(template.id)}" title="Добавить в план" aria-label="Добавить «${escapeHtml(template.title)}» в план">${icon("plus")}</button>
+      <div class="daily-template-actions">
+        <button class="text-button" type="button" data-action="edit-daily-template" data-template-id="${escapeHtml(template.id)}">${icon("edit")}Изменить</button>
+        <button class="text-button danger-text" type="button" data-action="delete-daily-template" data-template-id="${escapeHtml(template.id)}">${icon("trash")}Удалить</button>
+      </div>
+    </article>`).join("") : `<div class="empty-state"><p class="empty-title">Шаблонов пока нет</p><p class="empty-copy">Добавьте первое регулярное занятие.</p></div>`}</div>`;
+}
+
+function renderDayPlanner() {
+  const date = state.selectedDate || localDateString(new Date());
+  const activities = state.plannedActivities
+    .filter((activity) => activity.plan_date === date)
+    .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time));
+  const ranges = activities.map((activity) => ({ startTime: activity.start_time, endTime: activity.end_time }));
+  const freeRanges = findFreeRanges(ranges);
+  const plannedMinutes = ranges.reduce((sum, range) => sum + timeToMinutes(range.endTime) - timeToMinutes(range.startTime), 0);
+  const freeMinutes = freeRanges.reduce((sum, range) => sum + timeToMinutes(range.endTime) - timeToMinutes(range.startTime), 0);
+  const taskActivities = activities.filter((activity) => activity.activity_type !== "event");
+  const completedCount = taskActivities.filter((activity) => activity.completed).length;
+  const eventCount = activities.filter((activity) => activity.activity_type === "event").length;
+  const startHour = 6;
+  const endHour = 24;
+  const hours = Array.from({ length: endHour - startHour + 1 }, (_, index) => startHour + index);
+  const isToday = date === localDateString(new Date());
+  const now = new Date();
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const lineTop = currentMinutes >= startHour * 60 && currentMinutes <= endHour * 60
+    ? ((currentMinutes - startHour * 60) / 60) * 64
+    : null;
+  const hourMarkup = hours.map((hour) => {
+    const top = (hour - startHour) * 64;
+    return `<div class="timeline-hour" style="top:${top}px"><span>${String(hour).padStart(2, "0")}:00</span></div>`;
+  }).join("");
+  const activityMarkup = activities.map((activity) => {
+    const top = ((timeToMinutes(activity.start_time) - startHour * 60) / 60) * 64;
+    const height = Math.max(26, ((timeToMinutes(activity.end_time) - timeToMinutes(activity.start_time)) / 60) * 64);
+    const typeClass = activity.activity_type;
+    const completedClass = activity.completed ? " completed" : "";
+    return `<button class="timeline-activity ${typeClass}${completedClass}" style="top:${top}px;height:${height}px;background:${escapeHtml(activity.color)}" type="button" data-action="edit-activity" data-activity-id="${escapeHtml(activity.id)}" draggable="true">
+      <span class="timeline-activity-time">${escapeHtml(activity.start_time)}–${escapeHtml(activity.end_time)}</span>
+      <strong>${escapeHtml(activity.title_snapshot)}</strong>
+      ${activity.activity_type !== "event" ? `<span class="timeline-check" aria-hidden="true">${activity.completed ? "✓" : ""}</span>` : ""}
+    </button>`;
+  }).join("");
+  const freeMarkup = freeRanges.map((range) =>
+    `<button class="timeline-free" type="button" data-action="fill-free-time" data-start="${range.startTime}" data-end="${range.endTime}" style="top:${((timeToMinutes(range.startTime) - startHour * 60) / 60) * 64}px;height:${Math.max(24, ((timeToMinutes(range.endTime) - timeToMinutes(range.startTime)) / 60) * 64)}px">
+      <span>${range.startTime}–${range.endTime}</span><small>Свободно</small>
+    </button>`).join("");
+  const dateObject = fromDateString(date);
+  const dateLabel = formatDate(dateObject, { weekday: "long", day: "numeric", month: "long" });
+  return `<section class="day-planner-heading">
+      <div><p class="eyebrow">${escapeHtml(dateLabel)}</p><h2>План дня</h2></div>
+      <div class="day-date-controls">
+        <button class="icon-button" type="button" data-action="shift-planner-date" data-dir="-1" aria-label="Предыдущий день">${icon("left")}</button>
+        <label class="date-input"><input type="date" data-action="planner-date" value="${escapeHtml(date)}" /></label>
+        <button class="icon-button" type="button" data-action="shift-planner-date" data-dir="1" aria-label="Следующий день">${icon("right")}</button>
+        <button class="quiet-button" type="button" data-action="planner-today">Сегодня</button>
+      </div>
+      <button class="primary-button" type="button" data-action="open-add-activity">${icon("plus")}Добавить активность</button>
+    </section>
+    <div class="day-planner-stats">
+      <article><span>Запланировано</span><strong>${formatDurationMinutes(plannedMinutes)}</strong></article>
+      <article><span>Свободно</span><strong>${formatDurationMinutes(freeMinutes)}</strong></article>
+      <article><span>Выполнено</span><strong>${completedCount} из ${taskActivities.length}</strong></article>
+      <article><span>События</span><strong>${eventCount}</strong></article>
+    </div>
+    <div class="day-planner-layout">
+      <aside class="activity-library">
+        <header><h3>Быстрое добавление</h3></header>
+        <div class="activity-library-tabs">
+          <button class="active" type="button" data-action="activity-library-tab" data-tab="tasks">Задачи</button>
+          <button type="button" data-action="activity-library-tab" data-tab="daily">Повседневные</button>
+          <button type="button" data-action="activity-library-tab" data-tab="events">События</button>
+        </div>
+        <div class="activity-library-list" data-library-tab="tasks">
+          ${state.tasks.filter((task) => !task.archived_at && task.status !== "completed").slice(0, 20).map((task) =>
+            `<button class="library-item" type="button" data-action="quick-add-task" data-task-id="${escapeHtml(task.id)}" draggable="true">
+              <span>${escapeHtml(task.title)}</span><small>${task.estimated_minutes ? formatDurationMinutes(task.estimated_minutes) : "Указать время"}</small>
+            </button>`).join("") || `<p class="empty-copy">Нет активных задач.</p>`}
+        </div>
+        <div class="activity-library-list" data-library-tab="daily" hidden>
+          ${state.dailyTaskTemplates.map((template) =>
+            `<button class="library-item" type="button" data-action="quick-add-template" data-template-id="${escapeHtml(template.id)}" draggable="true">
+              <span>${escapeHtml(template.title)}</span><small>${formatDurationMinutes(template.duration_minutes)}</small>
+            </button>`).join("") || `<p class="empty-copy">Нет шаблонов.</p>`}
+        </div>
+        <button class="quiet-button activity-event-button" type="button" data-action="new-event" data-library-tab="events" hidden>${icon("plus")}Создать событие</button>
+      </aside>
+      <section class="timeline-shell" aria-label="Таймлайн дня">
+        <div class="timeline-grid" data-timeline-date="${escapeHtml(date)}">
+          ${hourMarkup}
+          ${freeMarkup}
+          ${activityMarkup}
+          ${isToday && lineTop !== null ? `<div class="timeline-now" style="top:${lineTop}px"><span>${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}</span></div>` : ""}
+        </div>
+      </section>
+    </div>`;
 }
 
 function localDateString(date) {
@@ -296,6 +482,12 @@ function loadDemoWorkspace() {
   state.recurrences = loadDemoCollection(DEMO_RECURRENCES_KEY, [], normalizeRecurrence);
   state.focusSessions = loadDemoCollection(DEMO_FOCUS_SESSIONS_KEY, [], normalizeFocusSession);
   state.notifications = loadDemoCollection(DEMO_NOTIFICATIONS_KEY, [], normalizeNotification);
+  state.dailyTaskTemplates = loadDemoCollection(DEMO_DAILY_TEMPLATES_KEY, [
+    { id: "demo-template-reading", title: "Почитать книгу", duration_minutes: 30 },
+    { id: "demo-template-exercise", title: "Сделать зарядку", duration_minutes: 15 },
+    { id: "demo-template-walk", title: "Прогуляться", duration_minutes: 40 },
+  ], normalizeDailyTaskTemplate);
+  state.plannedActivities = loadDemoCollection(DEMO_PLANNED_ACTIVITIES_KEY, [], normalizePlannedActivity);
 
   const storedPreferences = localStorage.getItem(DEMO_PREFERENCES_KEY);
   if (storedPreferences) {
@@ -418,7 +610,8 @@ function renderShell(content) {
         <p class="nav-label">Рабочее пространство</p>
         <nav class="side-nav" aria-label="Основная навигация">
           ${navButton("dashboard", "Обзор", "dashboard")}
-          ${navButton("my-day", "Мой день", "today")}
+          ${navButton("my-day", "План дня", "today")}
+          ${navButton("daily-tasks", "Повседневные задачи", "sparkle")}
           ${navButton("matrix", "Матрица", "matrix")}
           ${navButton("focus", "Фокус", "clock")}
           ${navButton("analytics", "Аналитика", "chart")}
@@ -441,7 +634,8 @@ function renderShell(content) {
             <p class="eyebrow">${escapeHtml(formatDate(new Date(), { weekday: "long", day: "numeric", month: "long" }))}</p>
             <h1>${({
               dashboard: "Обзор",
-              "my-day": "Мой день",
+              "my-day": "План дня",
+              "daily-tasks": "Повседневные задачи",
               matrix: "Матрица Эйзенхауэра",
               focus: "Режим фокуса",
               analytics: "Аналитика",
@@ -465,15 +659,17 @@ function renderShell(content) {
       </main>
       <nav class="mobile-nav" aria-label="Основная навигация">
         ${navButton("dashboard", "Обзор", "dashboard")}
-        ${navButton("matrix", "Матрица", "matrix")}
+        ${navButton("my-day", "План дня", "today")}
+        ${navButton("daily-tasks", "Занятия", "sparkle")}
         ${navButton("all", "Все", "search")}
-        ${navButton("calendar", "Даты", "calendar")}
-        ${navButton("focus", "Фокус", "clock")}
+        ${navButton("calendar", "Календарь", "calendar")}
         ${navButton("settings", "Настройки", "settings")}
       </nav>
       <button class="mobile-add" type="button" data-action="new-task" aria-label="Добавить задачу">${icon("plus")}</button>
       ${state.deleteConfirmTaskId ? renderDeleteModal() : state.modalTask !== null ? renderTaskModal() : ""}
       ${state.planModalOpen ? renderPlanModal() : ""}
+      ${state.dailyTaskTemplateModalId !== null ? renderDailyTemplateModal() : ""}
+      ${state.activityModalId !== null || state.activityModalDefaults !== null ? renderActivityModal() : ""}
       ${state.notice ? `<div class="notice" role="status">${escapeHtml(state.notice)}</div>` : ""}
     </div>`;
 }
@@ -1057,7 +1253,8 @@ function render() {
     const helpers = { escapeHtml, icon: (name) => icon(name), renderTaskCard };
     const content = state.view === "dashboard"
       ? renderDashboard(state.tasks, state.dailyPlan, today, helpers, new Date(), state.preferences.timeZone)
-      : state.view === "my-day" ? renderMyDay(state.tasks, state.dailyPlan, today, helpers)
+      : state.view === "my-day" ? renderDayPlanner()
+        : state.view === "daily-tasks" ? renderDailyTasksView()
         : state.view === "matrix" ? renderEisenhowerMatrix(state.tasks, state.preferences.showCompletedInMatrix, helpers)
           : state.view === "analytics" ? renderAnalyticsScreen(today, helpers)
             : state.view === "focus" ? renderFocusScreen(helpers)
@@ -1430,6 +1627,8 @@ async function loadWorkspaceData() {
     supabase.from("focus_sessions").select("*").eq("user_id", userId).gte("started_at", new Date(Date.now() - 366 * 86400000).toISOString()).order("started_at", { ascending: false }),
     supabase.from("notifications").select("*").eq("user_id", userId).order("scheduled_at", { ascending: false }).limit(100),
     supabase.from("user_preferences").select("settings").eq("user_id", userId).maybeSingle(),
+    supabase.from("daily_task_templates").select("*").eq("user_id", userId).order("title"),
+    supabase.from("planned_activities").select("*").eq("user_id", userId).order("plan_date").order("start_time"),
   ]);
   const failed = results.find((result) => result.error);
   if (failed) {
@@ -1440,7 +1639,7 @@ async function loadWorkspaceData() {
   }
 
   try {
-    const [categoriesResult, tagsResult, subtasksResult, taskTagsResult, dailyPlanResult, recurrencesResult, focusResult, notificationsResult, preferencesResult] = results;
+    const [categoriesResult, tagsResult, subtasksResult, taskTagsResult, dailyPlanResult, recurrencesResult, focusResult, notificationsResult, preferencesResult, templatesResult, activitiesResult] = results;
     state.categories = (categoriesResult.data || []).map(normalizeCategory);
     state.tags = (tagsResult.data || []).map(normalizeTag);
     state.subtasks = (subtasksResult.data || []).map(normalizeSubtask);
@@ -1450,6 +1649,8 @@ async function loadWorkspaceData() {
     state.focusSessions = (focusResult.data || []).map(normalizeFocusSession);
     state.notifications = (notificationsResult.data || []).map(normalizeNotification);
     state.preferences = normalizePreferences(preferencesResult.data?.settings || defaultPreferences);
+    state.dailyTaskTemplates = (templatesResult.data || []).map(normalizeDailyTaskTemplate);
+    state.plannedActivities = (activitiesResult.data || []).map(normalizePlannedActivity);
     setTheme(state.preferences.theme);
   } catch (error) {
     console.error("Could not validate workspace records:", error);
@@ -1561,6 +1762,91 @@ async function removeTag(tagId) {
   state.tags = state.tags.filter((tag) => tag.id !== tagId);
   if (!supabase) saveDemoCollection(DEMO_TAGS_KEY, state.tags, normalizeTag);
   else await loadWorkspaceData();
+}
+
+async function saveDailyTaskTemplate(template) {
+  if (!supabase || !state.user) {
+    const normalized = normalizeDailyTaskTemplate(template);
+    state.dailyTaskTemplates = [
+      ...state.dailyTaskTemplates.filter((item) => item.id !== normalized.id),
+      normalized,
+    ].sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    saveDemoCollection(DEMO_DAILY_TEMPLATES_KEY, state.dailyTaskTemplates, normalizeDailyTaskTemplate);
+    return normalized;
+  }
+  const payload = {
+    user_id: state.user.id,
+    title: template.title,
+    duration_minutes: template.duration_minutes,
+  };
+  const query = template.id && !template.id.startsWith("local-")
+    ? supabase.from("daily_task_templates").update(payload).eq("id", template.id).select().single()
+    : supabase.from("daily_task_templates").insert(payload).select().single();
+  const { data, error } = await query;
+  if (error) throw error;
+  const normalized = normalizeDailyTaskTemplate(data);
+  state.dailyTaskTemplates = [
+    ...state.dailyTaskTemplates.filter((item) => item.id !== normalized.id),
+    normalized,
+  ].sort((a, b) => a.title.localeCompare(b.title, "ru"));
+  return normalized;
+}
+
+async function deleteDailyTaskTemplate(templateId) {
+  if (supabase) {
+    const { error } = await supabase.from("daily_task_templates").delete().eq("id", templateId);
+    if (error) throw error;
+  }
+  state.dailyTaskTemplates = state.dailyTaskTemplates.filter((item) => item.id !== templateId);
+  if (!supabase) saveDemoCollection(DEMO_DAILY_TEMPLATES_KEY, state.dailyTaskTemplates, normalizeDailyTaskTemplate);
+}
+
+async function savePlannedActivity(activity) {
+  const normalizedInput = normalizePlannedActivity(activity);
+  if (!supabase || !state.user) {
+    state.plannedActivities = [
+      ...state.plannedActivities.filter((item) => item.id !== normalizedInput.id),
+      normalizedInput,
+    ];
+    saveDemoCollection(DEMO_PLANNED_ACTIVITIES_KEY, state.plannedActivities, normalizePlannedActivity);
+    return normalizedInput;
+  }
+  const payload = {
+    user_id: state.user.id,
+    plan_date: normalizedInput.plan_date,
+    start_time: normalizedInput.start_time,
+    end_time: normalizedInput.end_time,
+    activity_type: normalizedInput.activity_type,
+    task_id: normalizedInput.task_id,
+    template_id: normalizedInput.template_id,
+    title_snapshot: normalizedInput.title_snapshot,
+    duration_minutes: normalizedInput.duration_minutes,
+    completed: normalizedInput.completed,
+    completed_at: normalizedInput.completed_at,
+    color: normalizedInput.color,
+    description: normalizedInput.description,
+    recurrence_id: normalizedInput.recurrence_id,
+  };
+  const query = activity.id && !activity.id.startsWith("local-")
+    ? supabase.from("planned_activities").update(payload).eq("id", activity.id).select().single()
+    : supabase.from("planned_activities").insert(payload).select().single();
+  const { data, error } = await query;
+  if (error) throw error;
+  const normalized = normalizePlannedActivity(data);
+  state.plannedActivities = [
+    ...state.plannedActivities.filter((item) => item.id !== normalized.id),
+    normalized,
+  ];
+  return normalized;
+}
+
+async function deletePlannedActivity(activityId) {
+  if (supabase) {
+    const { error } = await supabase.from("planned_activities").delete().eq("id", activityId);
+    if (error) throw error;
+  }
+  state.plannedActivities = state.plannedActivities.filter((item) => item.id !== activityId);
+  if (!supabase) saveDemoCollection(DEMO_PLANNED_ACTIVITIES_KEY, state.plannedActivities, normalizePlannedActivity);
 }
 
 async function saveDailyPlan(taskId, date, groupName, position) {
@@ -1990,6 +2276,11 @@ async function handleClick(event) {
   if (action === "backdrop-close" && event.target === button) {
     if (state.deleteConfirmTaskId) state.deleteConfirmTaskId = null;
     else if (state.planModalOpen) state.planModalOpen = false;
+    else if (state.dailyTaskTemplateModalId !== null) state.dailyTaskTemplateModalId = null;
+    else if (state.activityModalId !== null || state.activityModalDefaults !== null) {
+      state.activityModalId = null;
+      state.activityModalDefaults = null;
+    }
     else state.modalTask = null;
     state.error = "";
     render();
@@ -2044,6 +2335,100 @@ async function handleClick(event) {
     state.selectedDate = button.dataset.date;
     state.modalTask = { status: "todo", task_date: button.dataset.date };
     render();
+  } else if (action === "new-daily-template") {
+    state.dailyTaskTemplateModalId = "";
+    render();
+  } else if (action === "edit-daily-template") {
+    state.dailyTaskTemplateModalId = button.dataset.templateId;
+    render();
+  } else if (action === "close-daily-template-modal") {
+    state.dailyTaskTemplateModalId = null;
+    render();
+  } else if (action === "delete-daily-template") {
+    try {
+      await deleteDailyTaskTemplate(button.dataset.templateId);
+      render();
+      showNotice("Повседневная задача удалена");
+    } catch (error) {
+      state.error = error.message || "Не удалось удалить шаблон.";
+      render();
+    }
+  } else if (action === "add-template-to-day" || action === "quick-add-template") {
+    const template = state.dailyTaskTemplates.find((item) => item.id === button.dataset.templateId);
+    if (!template) return;
+    state.activityModalDefaults = {
+      activity_type: "daily",
+      template_id: template.id,
+      title: template.title,
+      duration_minutes: template.duration_minutes,
+      plan_date: state.selectedDate,
+      start_time: "18:00",
+    };
+    state.activityModalId = null;
+    render();
+  } else if (action === "quick-add-task") {
+    const task = state.tasks.find((item) => item.id === button.dataset.taskId);
+    if (!task) return;
+    state.activityModalDefaults = {
+      activity_type: "task",
+      task_id: task.id,
+      title: task.title,
+      duration_minutes: task.estimated_minutes || 30,
+      plan_date: state.selectedDate,
+      start_time: "09:00",
+    };
+    state.activityModalId = null;
+    render();
+  } else if (action === "open-add-activity" || action === "new-event") {
+    state.activityModalDefaults = {
+      activity_type: "event",
+      plan_date: state.selectedDate,
+      start_time: "09:00",
+      duration_minutes: 60,
+      title: "",
+    };
+    state.activityModalId = null;
+    render();
+  } else if (action === "edit-activity") {
+    state.activityModalId = button.dataset.activityId;
+    state.activityModalDefaults = null;
+    render();
+  } else if (action === "close-activity-modal") {
+    state.activityModalId = null;
+    state.activityModalDefaults = null;
+    render();
+  } else if (action === "delete-activity") {
+    try {
+      await deletePlannedActivity(button.dataset.activityId);
+      state.activityModalId = null;
+      state.activityModalDefaults = null;
+      render();
+      showNotice("Активность удалена из плана");
+    } catch (error) {
+      state.error = error.message || "Не удалось удалить активность.";
+      render();
+    }
+  } else if (action === "shift-planner-date") {
+    state.selectedDate = localDateString(shiftDate(fromDateString(state.selectedDate), Number(button.dataset.dir)));
+    render();
+  } else if (action === "planner-today") {
+    state.selectedDate = localDateString(new Date());
+    render();
+  } else if (action === "fill-free-time") {
+    state.activityModalDefaults = {
+      activity_type: "daily",
+      plan_date: state.selectedDate,
+      start_time: button.dataset.start,
+      duration_minutes: Math.max(15, timeToMinutes(button.dataset.end) - timeToMinutes(button.dataset.start)),
+    };
+    state.activityModalId = null;
+    render();
+  } else if (action === "activity-library-tab") {
+    document.querySelectorAll(".activity-library-tabs button").forEach((item) => item.classList.toggle("active", item.dataset.tab === button.dataset.tab));
+    document.querySelectorAll("[data-library-tab]").forEach((item) => {
+      const tab = item.dataset.libraryTab;
+      item.hidden = tab !== button.dataset.tab;
+    });
   } else if (action === "plan-day") {
     state.planModalDate = localDateString(new Date());
     state.planModalOpen = true;
@@ -2354,6 +2739,8 @@ async function handleClick(event) {
       state.recurrences = [];
       state.focusSessions = [];
       state.notifications = [];
+      state.dailyTaskTemplates = [];
+      state.plannedActivities = [];
       state.preferences = normalizePreferences(defaultPreferences);
       state.activeFocusSessionId = null;
       state.focusTaskId = null;
@@ -2370,6 +2757,21 @@ async function handleClick(event) {
 app.addEventListener("click", handleClick);
 
 app.addEventListener("dragstart", (event) => {
+  const activity = event.target.closest("[data-action='edit-activity']");
+  if (activity && event.dataTransfer) {
+    event.dataTransfer.setData("application/x-planner-activity", activity.dataset.activityId);
+    event.dataTransfer.effectAllowed = "move";
+  }
+  const template = event.target.closest("[data-template-id]");
+  if (template && event.dataTransfer && template.classList.contains("library-item")) {
+    event.dataTransfer.setData("application/x-planner-template", template.dataset.templateId);
+    event.dataTransfer.effectAllowed = "copy";
+  }
+  const task = event.target.closest("[data-task-id]");
+  if (task && event.dataTransfer && task.classList.contains("library-item")) {
+    event.dataTransfer.setData("application/x-planner-task", task.dataset.taskId);
+    event.dataTransfer.effectAllowed = "copy";
+  }
   const draggable = event.target.closest("[data-drag-task]");
   if (!draggable || !event.dataTransfer) return;
   event.dataTransfer.setData("text/plain", draggable.dataset.dragTask);
@@ -2377,7 +2779,7 @@ app.addEventListener("dragstart", (event) => {
 });
 
 app.addEventListener("dragover", (event) => {
-  const target = event.target.closest("[data-drop-quadrant], [data-drop-group], [data-drop-date]");
+  const target = event.target.closest("[data-drop-quadrant], [data-drop-group], [data-drop-date], [data-timeline-date]");
   if (!target) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
@@ -2390,6 +2792,51 @@ app.addEventListener("dragleave", (event) => {
 });
 
 app.addEventListener("drop", async (event) => {
+  const timeline = event.target.closest("[data-timeline-date]");
+  if (timeline && event.dataTransfer) {
+    event.preventDefault();
+    const rect = timeline.getBoundingClientRect();
+    const y = Math.max(0, event.clientY - rect.top);
+    const rawMinutes = 6 * 60 + Math.round((y / 64) * 60 / 15) * 15;
+    const dropMinutes = Math.min(23 * 60 + 45, rawMinutes);
+    const startTime = `${String(Math.floor(dropMinutes / 60)).padStart(2, "0")}:${String(dropMinutes % 60).padStart(2, "0")}`;
+    const templateId = event.dataTransfer.getData("application/x-planner-template");
+    const taskId = event.dataTransfer.getData("application/x-planner-task");
+    const activityId = event.dataTransfer.getData("application/x-planner-activity");
+    try {
+      if (templateId) {
+        const template = state.dailyTaskTemplates.find((item) => item.id === templateId);
+        if (template) state.activityModalDefaults = { activity_type: "daily", template_id: template.id, title: template.title, duration_minutes: template.duration_minutes, plan_date: timeline.dataset.timelineDate, start_time: startTime };
+        state.activityModalId = null;
+        render();
+      } else if (taskId) {
+        const task = state.tasks.find((item) => item.id === taskId);
+        if (task) state.activityModalDefaults = { activity_type: "task", task_id: task.id, title: task.title, duration_minutes: task.estimated_minutes || 30, plan_date: timeline.dataset.timelineDate, start_time: startTime };
+        state.activityModalId = null;
+        render();
+      } else if (activityId) {
+        const activity = state.plannedActivities.find((item) => item.id === activityId);
+        if (activity) {
+          const duration = timeToMinutes(activity.end_time) - timeToMinutes(activity.start_time);
+          const endMinutes = Math.min(24 * 60, dropMinutes + duration);
+          await savePlannedActivity(normalizePlannedActivity({
+            ...activity,
+            plan_date: timeline.dataset.timelineDate,
+            start_time: startTime,
+            end_time: `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`,
+            duration_minutes: endMinutes - dropMinutes,
+          }));
+          state.selectedDate = timeline.dataset.timelineDate;
+          render();
+          showNotice("Активность перемещена");
+        }
+      }
+    } catch (error) {
+      state.error = error.message || "Не удалось переместить активность.";
+      render();
+    }
+    return;
+  }
   const target = event.target.closest("[data-drop-quadrant], [data-drop-group], [data-drop-date]");
   if (!target || !event.dataTransfer) return;
   event.preventDefault();
@@ -2426,6 +2873,13 @@ app.addEventListener("drop", async (event) => {
 
 app.addEventListener("change", async (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.dataset.action === "planner-date") {
+    if (target.value) {
+      state.selectedDate = target.value;
+      render();
+    }
+    return;
+  }
   if (target instanceof HTMLInputElement && target.name === "has_deadline") {
     const fields = document.querySelector("#task-deadline-fields");
     const dateInput = document.querySelector("#task-deadline-date");
@@ -2515,6 +2969,13 @@ app.addEventListener("change", async (event) => {
 
 app.addEventListener("input", (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.dataset.action === "daily-template-search") {
+    state.dailyTaskSearch = target.value;
+    render();
+    const nextInput = document.querySelector('[data-action="daily-template-search"]');
+    nextInput?.focus();
+    return;
+  }
   if (!(target instanceof HTMLInputElement) || target.id !== "task-search") return;
   const selectionStart = target.selectionStart;
   const selectionEnd = target.selectionEnd;
@@ -2556,6 +3017,92 @@ app.addEventListener("submit", async (event) => {
     } catch (error) {
       console.error("Could not create tag:", error);
       state.error = error.message || "Не удалось добавить тег.";
+      render();
+    }
+    return;
+  }
+  if (event.target.id === "daily-template-form") {
+    const formData = new FormData(event.target);
+    const title = String(formData.get("title") || "").trim();
+    const duration = Number(formData.get("duration"));
+    if (!title || !Number.isInteger(duration) || duration < 1 || duration > 1440) {
+      state.error = "Укажите название и продолжительность от 1 до 1440 минут.";
+      render();
+      return;
+    }
+    try {
+      const templateId = String(formData.get("template_id") || "");
+      await saveDailyTaskTemplate({
+        id: templateId || `local-template-${Date.now()}`,
+        title,
+        duration_minutes: duration,
+      });
+      state.dailyTaskTemplateModalId = null;
+      render();
+      showNotice(templateId ? "Шаблон изменён" : "Повседневная задача создана");
+    } catch (error) {
+      state.error = error.message || "Не удалось сохранить шаблон.";
+      render();
+    }
+    return;
+  }
+  if (event.target.id === "activity-form") {
+    const formData = new FormData(event.target);
+    const activityId = String(formData.get("activity_id") || "");
+    const planDate = String(formData.get("plan_date") || "");
+    const startTime = String(formData.get("start_time") || "");
+    const endTime = String(formData.get("end_time") || "");
+    const title = String(formData.get("title") || "").trim();
+    const activityType = String(formData.get("activity_type") || "event");
+    if (!title || !planDate || !startTime || !endTime) return;
+    const startMinutes = timeToMinutes(startTime);
+    const endMinutes = timeToMinutes(endTime);
+    if (endMinutes <= startMinutes) {
+      state.error = "Время окончания должно быть позже времени начала.";
+      render();
+      return;
+    }
+    const duration = endMinutes - startMinutes;
+    const overlapsWith = state.plannedActivities.find((item) =>
+      item.id !== activityId &&
+      item.plan_date === planDate &&
+      overlaps(
+        { startTime: item.start_time, endTime: item.end_time },
+        { startTime, endTime },
+      ));
+    if (overlapsWith && !window.confirm(`Пересечение с «${overlapsWith.title_snapshot}». Сохранить всё равно?`)) {
+      return;
+    }
+    try {
+      const activity = normalizePlannedActivity({
+        id: activityId || `local-activity-${Date.now()}`,
+        plan_date: planDate,
+        start_time: startTime,
+        end_time: endTime,
+        activity_type: activityType,
+        task_id: String(formData.get("task_id") || "") || null,
+        template_id: String(formData.get("template_id") || "") || null,
+        title_snapshot: title,
+        duration_minutes: duration,
+        completed: formData.has("completed"),
+        completed_at: formData.has("completed") ? new Date().toISOString() : null,
+        color: String(formData.get("color") || (activityType === "daily" ? "#5e8ee7" : activityType === "event" ? "#f0a66a" : "#9299ff")),
+        description: String(formData.get("description") || ""),
+        recurrence_id: null,
+      });
+      await savePlannedActivity(activity);
+      if (activity.task_id) {
+        await changeTask(activity.task_id, {
+          status: activity.completed ? "completed" : "todo",
+        });
+      }
+      state.activityModalId = null;
+      state.activityModalDefaults = null;
+      state.selectedDate = planDate;
+      render();
+      showNotice(activityId ? "Активность сохранена" : "Активность добавлена в план");
+    } catch (error) {
+      state.error = error.message || "Не удалось сохранить активность.";
       render();
     }
     return;
@@ -2670,9 +3217,14 @@ app.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && (state.modalTask !== null || state.deleteConfirmTaskId !== null || state.planModalOpen)) {
+  if (event.key === "Escape" && (state.modalTask !== null || state.deleteConfirmTaskId !== null || state.planModalOpen || state.dailyTaskTemplateModalId !== null || state.activityModalId !== null || state.activityModalDefaults !== null)) {
     if (state.deleteConfirmTaskId) state.deleteConfirmTaskId = null;
     else if (state.planModalOpen) state.planModalOpen = false;
+    else if (state.dailyTaskTemplateModalId !== null) state.dailyTaskTemplateModalId = null;
+    else if (state.activityModalId !== null || state.activityModalDefaults !== null) {
+      state.activityModalId = null;
+      state.activityModalDefaults = null;
+    }
     else state.modalTask = null;
     state.error = "";
     render();

@@ -5,6 +5,8 @@ import { getEisenhowerQuadrant, getUrgencyFromDeadline } from "../src/domain/eis
 import { normalizePreferences } from "../src/domain/preferences.ts";
 import { getNextOccurrenceDate } from "../src/domain/recurrence.ts";
 import { normalizeDailyPlanItem, normalizeFocusSession, normalizeRecurrence, normalizeTaskTag } from "../src/domain/workspace.ts";
+import { normalizeDailyTaskTemplate, normalizePlannedActivity } from "../src/domain/workspace.ts";
+import { addMinutes, findFreeRanges, overlaps, timeToMinutes } from "../src/domain/planner.ts";
 
 describe("productivity domain", () => {
   it("maps importance and urgency independently to Eisenhower quadrants", () => {
@@ -109,5 +111,45 @@ describe("productivity domain", () => {
       tag_id: "tag-1",
     });
     assert.throws(() => normalizeTaskTag({ task_id: "task-1" }), /Invalid tag id/);
+  });
+
+  it("normalizes daily templates and planned activity snapshots", () => {
+    assert.deepEqual(normalizeDailyTaskTemplate({
+      id: "template-1", title: "Почитать книгу", duration_minutes: 30,
+    }), {
+      id: "template-1", title: "Почитать книгу", duration_minutes: 30,
+    });
+    assert.throws(() => normalizeDailyTaskTemplate({
+      id: "template-2", title: "", duration_minutes: 30,
+    }), /Invalid daily task title/);
+    assert.equal(normalizePlannedActivity({
+      id: "activity-1",
+      plan_date: "2026-12-10",
+      start_time: "18:00",
+      end_time: "18:30",
+      activity_type: "daily",
+      template_id: "template-1",
+      title_snapshot: "Почитать книгу",
+      duration_minutes: 30,
+      completed: false,
+      color: "#5e8ee7",
+    }).title_snapshot, "Почитать книгу");
+  });
+
+  it("detects overlaps and calculates free timeline ranges", () => {
+    assert.equal(timeToMinutes("09:30"), 570);
+    assert.equal(addMinutes("18:00", 30), "18:30");
+    assert.equal(overlaps(
+      { startTime: "09:00", endTime: "12:00" },
+      { startTime: "11:00", endTime: "13:00" },
+    ), true);
+    assert.deepEqual(findFreeRanges([
+      { startTime: "09:00", endTime: "12:00" },
+      { startTime: "13:00", endTime: "14:00" },
+    ]), [
+      { startTime: "06:00", endTime: "09:00" },
+      { startTime: "12:00", endTime: "13:00" },
+      { startTime: "14:00", endTime: "24:00" },
+    ]);
   });
 });
