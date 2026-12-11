@@ -733,7 +733,7 @@ h1 {
   .topbar .eyebrow { font-size: 10px; }
   h1 { font-size: 27px; }
   .top-actions { gap: 7px; }
-  .top-actions .primary-button { display: none; }
+  .top-actions > .primary-button { display: none; }
   .icon-button { flex-basis: 39px; width: 39px; height: 39px; }
   .modal-close { flex-basis: 44px; width: 44px; height: 44px; }
   .view-tabs { display: grid; width: 100%; grid-template-columns: repeat(3, 1fr); margin-bottom: 20px; }
@@ -1553,8 +1553,11 @@ body[data-theme="light-pink"] .bulk-toolbar select {
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--panel);
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.activity-library::-webkit-scrollbar,
+.timeline-shell::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .activity-library header { margin-bottom: 12px; }
 .activity-library h3 { margin: 0 0 3px; font: 700 14px "Manrope", sans-serif; }
 .activity-library header p { margin: 0; color: var(--muted); font-size: 12px; }
@@ -1582,7 +1585,9 @@ body[data-theme="light-pink"] .bulk-toolbar select {
 .library-item {
   display: flex;
   width: 100%;
-  min-height: 52px;
+  height: 56px;
+  min-height: 56px;
+  flex: 0 0 56px;
   align-items: center;
   gap: 10px;
   padding: 8px 11px;
@@ -1615,8 +1620,8 @@ body[data-theme="light-pink"] .bulk-toolbar select {
 }
 .library-item-icon.daily { background: rgba(94, 142, 231, 0.16); color: #6da0f5; }
 .library-item-icon svg { width: 15px; height: 15px; }
-.library-item-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.library-item-copy strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.library-item-copy { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 3px; }
+.library-item-copy strong { display: block; overflow: hidden; font-size: 13px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .library-item-copy small { color: var(--muted); font-size: 11px; }
 .activity-library .empty-copy { margin: 0; color: var(--subtle); font-size: 12px; }
 
@@ -1631,8 +1636,8 @@ body[data-theme="light-pink"] .bulk-toolbar select {
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--panel);
-  scrollbar-color: var(--line-strong) transparent;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 .timeline-grid {
   position: relative;
@@ -1883,4 +1888,78 @@ body.is-planner-dragging * { cursor: grabbing !important; user-select: none !imp
 
 @media (prefers-reduced-motion: reduce) {
   .library-item, .timeline-activity, .timeline-check, .planner-stat .bar { transition: none; }
+}
+
+
+/* --- меню «Создать» на обзоре --- */
+.create-menu { position: relative; }
+.create-trigger { gap: 8px; padding: 0 14px 0 16px; }
+.create-caret {
+  width: 7px;
+  height: 7px;
+  margin: -3px 0 0 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 160ms ease;
+}
+.create-menu.is-open .create-caret { margin-top: 3px; transform: rotate(-135deg); }
+.create-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  width: min(330px, calc(100vw - 28px));
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--panel-raised) 94%, transparent);
+  box-shadow: var(--shadow), 0 0 40px var(--accent-glow);
+  backdrop-filter: blur(18px);
+  animation: create-pop 160ms cubic-bezier(.2, .8, .2, 1);
+  transform-origin: top right;
+}
+@keyframes create-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+.create-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 13px;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.create-option:hover { border-color: var(--line); background: var(--panel-hover); transform: translateX(2px); }
+.create-option-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.create-option.event .create-option-icon { background: rgba(240, 166, 106, .16); color: #f0a66a; }
+.create-option.daily .create-option-icon { background: rgba(94, 142, 231, .16); color: #6da0f5; }
+.create-option-icon svg { width: 18px; height: 18px; }
+.create-option-copy { display: grid; min-width: 0; gap: 3px; }
+.create-option-copy strong { font: 700 14px "Manrope", sans-serif; }
+.create-option-copy small { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+@media (max-width: 700px) {
+  .create-menu { position: static; }
+  .create-popover { top: 66px; right: 14px; left: 14px; width: auto; }
+  .create-trigger span { display: none; }
+  .create-trigger { width: 39px; height: 39px; min-height: 39px; justify-content: center; padding: 0; }
+  .create-caret { display: none; }
 }

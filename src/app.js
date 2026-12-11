@@ -97,6 +97,7 @@ const state = {
   plannerCenterOnNow: false,
   plannerCenterMinutes: null,
   plannerZoom: readPlannerZoom(),
+  createMenuOpen: false,
 };
 
 let timelinePointerDrag = null;
@@ -313,11 +314,12 @@ function renderDayPlanner() {
         isOccurrenceStart = Boolean(rule && occurrenceMatchesDate(activity.plan_date, date, rule));
       }
       const isContinuation = !isOccurrenceStart && activity.plan_date < date;
+      const endsToday = !activity.end_date || activity.end_date === date;
       const displayStart = isContinuation ? "00:00" : activity.start_time;
       const displayEnd = isContinuation
-        ? activity.end_time
+        ? (endsToday ? activity.end_time : "23:59")
         : activity.end_date && activity.end_date > activity.plan_date
-          ? "24:00"
+          ? "23:59"
           : activity.end_time;
       return {
         ...activity,
@@ -795,6 +797,23 @@ function themeButton() {
   return `<button class="theme-button" type="button" data-action="toggle-theme" aria-label="${label}">${icon(isDarkTheme(nextTheme) ? "moon" : "sun", "nav-icon")}<span class="theme-label">${label}</span></button>`;
 }
 
+function renderCreateMenu() {
+  const options = [
+    { action: "new-task", icon: "check", tone: "task", title: "Новая задача", text: "С галочкой: отметишь, когда выполнишь" },
+    { action: "new-event", icon: "calendar", tone: "event", title: "Новое событие", text: "Учёба, работа, сон. Можно повторять" },
+    { action: "new-daily-template", icon: "sparkle", tone: "daily", title: "Повседневное дело", text: "Название и время, например «читать»" },
+  ];
+  return `<div class="create-menu${state.createMenuOpen ? " is-open" : ""}">
+    <button class="primary-button create-trigger" type="button" data-action="toggle-create-menu" aria-haspopup="menu" aria-expanded="${state.createMenuOpen ? "true" : "false"}">${icon("plus")}<span>Создать</span><i class="create-caret" aria-hidden="true"></i></button>
+    ${state.createMenuOpen ? `<div class="create-popover" role="menu">
+      ${options.map((option) => `<button class="create-option ${option.tone}" type="button" role="menuitem" data-action="${option.action}">
+        <span class="create-option-icon">${icon(option.icon)}</span>
+        <span class="create-option-copy"><strong>${option.title}</strong><small>${option.text}</small></span>
+      </button>`).join("")}
+    </div>` : ""}
+  </div>`;
+}
+
 function renderShell(content) {
   const unreadCount = state.notifications.filter((item) => !item.read_at).length;
   const accountAction = supabase && state.user
@@ -854,7 +873,7 @@ function renderShell(content) {
           </div>
           <div class="top-actions">
             ${accountAction}
-            <button class="primary-button" type="button" data-action="new-task">${icon("plus")}Новая задача</button>
+            ${state.view === "dashboard" ? renderCreateMenu() : ""}
           </div>
         </header>
         ${demoBanner}
@@ -2639,7 +2658,17 @@ async function handleClick(event) {
     return;
   }
 
+  if (action === "toggle-create-menu") {
+    state.createMenuOpen = !state.createMenuOpen;
+    render();
+    return;
+  }
+  if (state.createMenuOpen && ["new-task", "new-event", "new-daily-template"].includes(action)) {
+    state.createMenuOpen = false;
+  }
+
   if (action === "navigate") {
+    state.createMenuOpen = false;
     state.view = button.dataset.view;
     if (state.view === "calendar") {
       state.calendarMonth = new Date(state.anchor.getFullYear(), state.anchor.getMonth(), 1);
@@ -2735,7 +2764,7 @@ async function handleClick(event) {
   } else if (action === "open-add-activity" || action === "new-event") {
     state.activityModalDefaults = {
       activity_type: "event",
-      plan_date: state.selectedDate,
+      plan_date: action === "new-event" && state.view !== "my-day" ? localDateString(new Date()) : state.selectedDate,
       start_time: "09:00",
       duration_minutes: 60,
       title: "",
@@ -3152,6 +3181,12 @@ async function handleClick(event) {
 }
 
 app.addEventListener("click", handleClick);
+document.addEventListener("click", (event) => {
+  if (!state.createMenuOpen) return;
+  if (event.target instanceof Element && event.target.closest(".create-menu")) return;
+  state.createMenuOpen = false;
+  render();
+});
 
 const DRAG_HOLD_MS = 260;
 const DRAG_START_PX = 6;
