@@ -797,6 +797,12 @@ function themeButton() {
   return `<button class="theme-button" type="button" data-action="toggle-theme" aria-label="${label}">${icon(isDarkTheme(nextTheme) ? "moon" : "sun", "nav-icon")}<span class="theme-label">${label}</span></button>`;
 }
 
+function mountDashboardCreateMenu() {
+  const oldButton = app.querySelector(".dashboard-welcome > button[data-action='new-task']");
+  if (!oldButton) return;
+  oldButton.outerHTML = renderCreateMenu();
+}
+
 function renderCreateMenu() {
   const options = [
     { action: "new-task", icon: "check", tone: "task", title: "Новая задача", text: "С галочкой: отметишь, когда выполнишь" },
@@ -873,7 +879,6 @@ function renderShell(content) {
           </div>
           <div class="top-actions">
             ${accountAction}
-            ${state.view === "dashboard" ? renderCreateMenu() : ""}
           </div>
         </header>
         ${demoBanner}
@@ -1491,6 +1496,7 @@ function render() {
   const previousScroll = previousShell ? previousShell.scrollTop : null;
   app.innerHTML = renderShell(content);
   enhanceChoiceFields(app, state.preferences.weekStartsOn);
+  if (state.view === "dashboard") mountDashboardCreateMenu();
   if (state.view === "my-day") applyPlannerScroll(previousScroll);
     return;
   }
@@ -3731,11 +3737,15 @@ app.addEventListener("submit", async (event) => {
     const activityId = String(formData.get("activity_id") || "");
     const planDate = String(formData.get("plan_date") || "");
     const activityType = String(formData.get("activity_type") || "event");
-    const endDate = activityType === "event"
-      ? String(formData.get("end_date") || planDate)
-      : planDate;
     const startTime = String(formData.get("start_time") || "");
     const endTime = String(formData.get("end_time") || "");
+    let endDate = activityType === "event"
+      ? String(formData.get("end_date") || planDate)
+      : planDate;
+    if (activityType === "event" && startTime && endTime && endDate === planDate &&
+        timeToMinutes(endTime) <= timeToMinutes(startTime)) {
+      endDate = localDateString(shiftDate(fromDateString(planDate), 1));
+    }
     const title = String(formData.get("title") || "").trim();
     if (!title || !planDate || !startTime || !endTime) return;
     if (endDate < planDate) {

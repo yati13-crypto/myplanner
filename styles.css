@@ -1963,3 +1963,15 @@ body.is-planner-dragging * { cursor: grabbing !important; user-select: none !imp
   .create-trigger { width: 39px; height: 39px; min-height: 39px; justify-content: center; padding: 0; }
   .create-caret { display: none; }
 }
+
+
+/* меню «Создать» внутри блока приветствия на обзоре */
+.dashboard-welcome .create-menu { flex: 0 0 auto; }
+.dashboard-welcome .create-trigger { min-height: 46px; padding: 0 18px 0 20px; font-size: 13px; }
+@media (max-width: 700px) {
+  .dashboard-welcome .create-menu { position: relative; width: 100%; }
+  .dashboard-welcome .create-trigger { width: 100%; height: 46px; justify-content: center; padding: 0 18px; }
+  .dashboard-welcome .create-trigger span { display: inline; }
+  .dashboard-welcome .create-caret { display: block; }
+  .dashboard-welcome .create-popover { top: calc(100% + 8px); right: 0; left: 0; width: auto; }
+}
