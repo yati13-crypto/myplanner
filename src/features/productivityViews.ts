@@ -32,8 +32,9 @@ function plural(number: number, one: string, few: string, many: string): string 
   return many;
 }
 
-function statCard(label: string, value: number | string, detail: string, tone: string): string {
+function statCard(label: string, value: number | string, detail: string, tone: string, iconMarkup = ""): string {
   return `<article class="dashboard-stat ${tone}">
+    ${iconMarkup ? `<span class="dashboard-stat-icon" aria-hidden="true">${iconMarkup}</span>` : ""}
     <span class="dashboard-stat-value">${value}</span>
     <span class="dashboard-stat-label">${label}</span>
     <span class="dashboard-stat-detail">${detail}</span>
@@ -96,6 +97,16 @@ export function renderDashboard(
       <h3>${helpers.escapeHtml(dateLabel(date, { weekday: "short", day: "numeric", month: "short" }))}</h3>
       <div class="upcoming-group-list">${group.map(helpers.renderTaskCard).join("")}</div>
     </section>`).join("");
+  const doneTasks = tasks
+    .filter((task) => !task.archived_at && task.status === "completed")
+    .sort((a, b) => (b.completed_at || b.task_date || "").localeCompare(a.completed_at || a.task_date || ""));
+  const doneVisible = doneTasks.slice(0, 6);
+  const doneRest = doneTasks.slice(6);
+  const doneMarkup = doneTasks.length
+    ? `<div class="task-list">${doneVisible.map(helpers.renderTaskCard).join("")}</div>${doneRest.length
+      ? `<details class="done-more"><summary>Показать ещё ${doneRest.length}</summary><div class="task-list">${doneRest.map(helpers.renderTaskCard).join("")}</div></details>`
+      : ""}`
+    : `<p class="empty-copy">Выполненные задачи появятся здесь.</p>`;
   const todayMarkup = todays.length
     ? `<div class="task-list">${todays.map(helpers.renderTaskCard).join("")}</div>`
     : `<div class="empty-state dashboard-empty"><p class="empty-title">Сегодня свободно</p><p class="empty-copy">Можно запланировать первую задачу или отдохнуть.</p></div>`;
@@ -105,10 +116,10 @@ export function renderDashboard(
       <button class="primary-button" type="button" data-action="new-task">${helpers.icon("plus")}Новая задача</button>
     </section>
     <section class="dashboard-stats" aria-label="Сводка продуктивности">
-      ${statCard("Активные", active.length, "не завершены", "accent")}
-      ${statCard("Сегодня", completedToday, "выполнено", "green")}
-      ${statCard("Просрочено", overdue.length, "требуют внимания", "red")}
-      ${statCard("За неделю", completedThisWeek, "задач выполнено", "amber")}
+      ${statCard("Активные", active.length, "не завершены", "accent", helpers.icon("sparkle"))}
+      ${statCard("Сегодня", completedToday, "выполнено", "green", helpers.icon("check"))}
+      ${statCard("Просрочено", overdue.length, "требуют внимания", "red", helpers.icon("flame"))}
+      ${statCard("За неделю", completedThisWeek, "задач выполнено", "amber", helpers.icon("chart"))}
     </section>
     <div class="dashboard-grid">
       <section class="dashboard-panel dashboard-today">
@@ -122,6 +133,10 @@ export function renderDashboard(
       <section class="dashboard-panel dashboard-upcoming">
         <div class="dashboard-panel-heading"><div><p class="eyebrow">Следующие 7 дней</p><h2>Дальше по плану</h2></div><button class="quiet-button" type="button" data-action="navigate" data-view="calendar">Календарь</button></div>
         ${upcomingMarkup || `<p class="empty-copy">На ближайшую неделю задач нет.</p>`}
+      </section>
+      <section class="dashboard-panel dashboard-done">
+        <div class="dashboard-panel-heading"><div><p class="eyebrow">Готово</p><h2>Выполнено <span class="count-pill">${doneTasks.length}</span></h2></div></div>
+        ${doneMarkup}
       </section>
     </div>`;
 }
