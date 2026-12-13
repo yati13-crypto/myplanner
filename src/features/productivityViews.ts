@@ -49,7 +49,14 @@ export function renderDashboard(
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
 ): string {
   const active = tasks.filter((task) => !task.archived_at && task.status !== "completed");
-  const todays = active.filter((task) => task.task_date === today || task.deadline_date === today);
+  const byCompletion = (a: Task, b: Task): number =>
+    Number(a.status === "completed") - Number(b.status === "completed");
+  const isDoneToday = (task: Task): boolean =>
+    task.status === "completed" && task.completed_at?.slice(0, 10) === today;
+  const todays = tasks
+    .filter((task) => !task.archived_at)
+    .filter((task) => task.task_date === today || task.deadline_date === today || isDoneToday(task))
+    .sort(byCompletion);
   const overdue = active.filter((task) => task.deadline_date !== null && task.deadline_date < today);
   const completedToday = tasks.filter((task) => task.status === "completed" && task.completed_at?.slice(0, 10) === today).length;
   const weekStart = addDays(today, -((localDate(today).getDay() + 6) % 7));
@@ -66,13 +73,16 @@ export function renderDashboard(
     .filter((item) => item.plan_date === today && item.group_name === "main")
     .map((item) => item.task_id));
   const mainTasks = [...tasks]
-    .filter((task) => !task.archived_at && task.status !== "completed")
+    .filter((task) => !task.archived_at)
+    .filter((task) => task.status !== "completed" || plannedMainIds.has(task.id) ||
+      task.task_date === today || task.deadline_date === today || isDoneToday(task))
     .sort(compareTaskImportance)
     .filter((task) => plannedMainIds.has(task.id) || task.is_important || task.is_urgent)
+    .sort(byCompletion)
     .slice(0, 3);
-  const shownMain = mainTasks.length ? mainTasks : [...todays].sort(compareTaskImportance).slice(0, 3);
+  const shownMain = mainTasks.length ? mainTasks : [...todays].sort(compareTaskImportance).sort(byCompletion).slice(0, 3);
   const upcoming = tasks
-    .filter((task) => !task.archived_at && task.status !== "completed")
+    .filter((task) => !task.archived_at)
     .filter((task) => task.task_date && task.task_date > today && task.task_date <= addDays(today, 7))
     .sort((a, b) => (a.task_date || "").localeCompare(b.task_date || ""));
   const upcomingGroups = new Map<string, Task[]>();

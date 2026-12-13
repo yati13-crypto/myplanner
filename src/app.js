@@ -238,7 +238,7 @@ function renderActivityModal() {
           </fieldset>
         </div>` : ""}
       ${activityType === "event" ? `<label class="form-field"><span>Описание</span><textarea name="description" maxlength="5000" rows="3">${escapeHtml(existing?.description || "")}</textarea></label>` : ""}
-      ${existing?.activity_type !== "event" ? `<label class="check-field"><input type="checkbox" name="completed" ${existing?.completed ? "checked" : ""} /><span>Отметить выполненным</span></label>` : ""}
+      ${existing?.activity_type !== "event" ? `<label class="check-field"><input type="checkbox" name="completed" ${existing && activityCompleted(existing) ? "checked" : ""} /><span>Отметить выполненным</span></label>` : ""}
       <div class="overlap-warning" data-overlap-warning></div>
       <div class="modal-actions"><span>${existing ? `<button class="text-button danger-text" type="button" data-action="delete-activity" data-activity-id="${escapeHtml(existing.id)}">${icon("trash")}Удалить</button>` : ""}</span><div class="modal-actions-end"><button class="quiet-button" type="button" data-action="close-activity-modal">Отмена</button><button class="primary-button" type="submit">${existing ? "Сохранить" : "Создать"}</button></div></div>
     </form>
@@ -290,6 +290,32 @@ function renderDailyTasksView() {
     </article>`).join("") : `<div class="empty-state"><p class="empty-title">Шаблонов пока нет</p><p class="empty-copy">Добавьте первое регулярное занятие.</p></div>`}</div>`;
 }
 
+function activityCompleted(activity) {
+  if (activity.task_id) {
+    const task = state.tasks.find((item) => item.id === activity.task_id);
+    if (task) return task.status === "completed";
+  }
+  return Boolean(activity.completed);
+}
+
+async function syncPlannedActivitiesWithTask(task) {
+  if (!task || !task.id) return;
+  const completed = task.status === "completed";
+  const linked = state.plannedActivities.filter((activity) =>
+    activity.task_id === task.id && activity.completed !== completed);
+  for (const activity of linked) {
+    try {
+      await savePlannedActivity(normalizePlannedActivity({
+        ...activity,
+        completed,
+        completed_at: completed ? (task.completed_at || new Date().toISOString()) : null,
+      }));
+    } catch (error) {
+      console.error("Could not sync planned activity with task:", error);
+    }
+  }
+}
+
 function renderDayPlanner() {
   const date = state.selectedDate || localDateString(new Date());
   const activities = state.plannedActivities
@@ -329,7 +355,8 @@ function renderDayPlanner() {
         end_time: displayEnd,
       };
     })
-    .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time));
+    .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time))
+    .map((activity) => ({ ...activity, completed: activityCompleted(activity) }));
   const hourPx = PLANNER_ZOOM_LEVELS[state.plannerZoom] ?? 64;
   const ranges = activities.map((activity) => ({ startTime: activity.start_time, endTime: activity.end_time }));
   const freeRanges = findFreeRanges(ranges);
@@ -1639,6 +1666,9 @@ async function bulkUpdateTasks(changes) {
     if (error) throw error;
     await loadTasks();
   }
+  if (Object.prototype.hasOwnProperty.call(changes, "status")) {
+    for (const id of taskIds) await syncPlannedActivitiesWithTask(state.tasks.find((task) => task.id === id));
+  }
   state.selectedTaskIds = [];
   render();
 }
@@ -1859,6 +1889,7 @@ async function persistTask(task, noticeMessage = "") {
         }
       }
     }
+    await syncPlannedActivitiesWithTask(savedTask);
     state.modalTask = null;
     render();
     showNotice(noticeMessage || (isExisting ? "Изменения сохранены" : "Задача добавлена"));
@@ -2200,7 +2231,20 @@ async function updatePlannedActivityTime(activityId, startTime, endTime) {
 async function togglePlannedActivity(activityId) {
   const original = state.plannedActivities.find((item) => item.id === activityId);
   if (!original || original.activity_type === "event") return;
-  const completed = !original.completed;
+  const completed = !activityCompleted(original);
+  if (original.task_id && state.tasks.some((task) => task.id === original.task_id)) {
+    try {
+      await changeTask(original.task_id, { status: completed ? "completed" : "todo" });
+      await syncPlannedActivitiesWithTask(state.tasks.find((task) => task.id === original.task_id));
+      render();
+      showNotice(completed ? "Отмечено выполненным" : "Возвращено в план");
+    } catch (error) {
+      console.error("Could not toggle linked task:", error);
+      state.error = error.message || "Не удалось обновить задачу.";
+      render();
+    }
+    return;
+  }
   const updated = normalizePlannedActivity({
     ...original,
     completed,
@@ -3811,9 +3855,12 @@ app.addEventListener("submit", async (event) => {
       });
       await savePlannedActivity(activity);
       if (activity.task_id) {
-        await changeTask(activity.task_id, {
-          status: activity.completed ? "completed" : "todo",
-        });
+        const linkedTask = state.tasks.find((item) => item.id === activity.task_id);
+        if (linkedTask && (linkedTask.status === "completed") !== activity.completed) {
+          await changeTask(activity.task_id, {
+            status: activity.completed ? "completed" : "todo",
+          });
+        }
       }
       state.activityModalId = null;
       state.activityModalDefaults = null;
