@@ -52,11 +52,9 @@ export function renderDashboard(
   const active = tasks.filter((task) => !task.archived_at && task.status !== "completed");
   const byCompletion = (a: Task, b: Task): number =>
     Number(a.status === "completed") - Number(b.status === "completed");
-  const isDoneToday = (task: Task): boolean =>
-    task.status === "completed" && task.completed_at?.slice(0, 10) === today;
   const todays = tasks
     .filter((task) => !task.archived_at)
-    .filter((task) => task.task_date === today || task.deadline_date === today || isDoneToday(task))
+    .filter((task) => task.task_date === today || task.deadline_date === today)
     .sort(byCompletion);
   const overdue = active.filter((task) => task.deadline_date !== null && task.deadline_date < today);
   const completedToday = tasks.filter((task) => task.status === "completed" && task.completed_at?.slice(0, 10) === today).length;
@@ -76,7 +74,7 @@ export function renderDashboard(
   const mainTasks = [...tasks]
     .filter((task) => !task.archived_at)
     .filter((task) => task.status !== "completed" || plannedMainIds.has(task.id) ||
-      task.task_date === today || task.deadline_date === today || isDoneToday(task))
+      task.task_date === today || task.deadline_date === today)
     .sort(compareTaskImportance)
     .filter((task) => plannedMainIds.has(task.id) || task.is_important || task.is_urgent)
     .sort(byCompletion)
